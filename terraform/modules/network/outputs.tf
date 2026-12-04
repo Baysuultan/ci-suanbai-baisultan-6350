@@ -1,0 +1,10 @@
+output "vpc_id" { value = aws_vpc.this.id }
+output "public_subnet_ids" { value = [for i in range(2) : aws_subnet.this["public-${i}"].id] }
+output "app_subnet_ids" { value = [for i in range(2) : aws_subnet.this["app-${i}"].id] }
+output "db_subnet_ids" { value = [for i in range(2) : aws_subnet.this["db-${i}"].id] }
+output "app_subnet_cidrs" { value = [for i in range(2) : aws_subnet.this["app-${i}"].cidr_block] }
+output "db_subnet_cidrs" { value = [for i in range(2) : aws_subnet.this["db-${i}"].cidr_block] }
+output "app_supernet" { value = local.app_supernet }
+output "db_supernet" { value = local.db_supernet }
+output "nat_public_ip" { value = aws_eip.nat.public_ip }
+output "public_supernet" { value = local.public_supernet }

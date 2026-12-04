@@ -1,0 +1,183 @@
+# =============================================================================
+# MySQL ${mysql_role} (server_id ${server_id}). Appended to common.sh.
+#  - data on a separate encrypted EBS volume mounted at /var/lib/mysql
+#  - GTID binlog replication: replica -> primary ${primary_ip}
+#  - validate_password: length ${password_min_length}, no special char required
+#  - users admin / app_rw / app_ro / repl with passwords from SSM
+#  - hourly mysqldump -> s3://${bucket}/backups/ (runs only on the writable node)
+#  - replication-lag metric every minute -> CloudWatch
+# =============================================================================
+MYSQL_ROLE="${mysql_role}"
+PRIMARY_IP="${primary_ip}"
+VOLUME_ID="${volume_id}"
+BUCKET="${bucket}"
+
+# --- 1. data volume -------------------------------------------------------------
+DEV="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$(echo "$VOLUME_ID" | tr -d -)"
+for _ in $(seq 1 60); do [ -e "$DEV" ] && break; echo "waiting for $VOLUME_ID"; sleep 5; done
+[ -e "$DEV" ] || { echo "data volume $VOLUME_ID not attached"; exit 1; }
+blkid "$DEV" >/dev/null 2>&1 || mkfs.ext4 -L mysqldata "$DEV"
+mkdir -p /var/lib/mysql
+UUID=$(blkid -s UUID -o value "$DEV")
+grep -q "$UUID" /etc/fstab || echo "UUID=$UUID /var/lib/mysql ext4 defaults,nofail,noatime 0 2" >> /etc/fstab
+mountpoint -q /var/lib/mysql || mount /var/lib/mysql
+rm -rf /var/lib/mysql/lost+found
+
+# --- 2. config, then install (so the datadir is initialised on the EBS disk) ---
+mkdir -p /etc/mysql/mysql.conf.d
+cat > /etc/mysql/mysql.conf.d/zz-campus.cnf <<CNF
+[mysqld]
+bind-address              = 127.0.0.1,$PRIVATE_IP
+server_id                 = ${server_id}
+gtid_mode                 = ON
+enforce_gtid_consistency  = ON
+log_bin                   = binlog
+binlog_expire_logs_seconds = 604800
+relay_log_recovery        = ON
+skip_name_resolve         = ON
+max_connections           = 150
+innodb_buffer_pool_size   = 256M
+performance_schema        = OFF
+slow_query_log            = ON
+long_query_time           = 1
+slow_query_log_file       = /var/log/mysql/slow.log
+log_error                 = /var/log/mysql/error.log
+# Variant password policy (component installed below). loose- = ignored until loaded.
+loose-validate_password.length             = ${password_min_length}
+loose-validate_password.policy             = MEDIUM
+loose-validate_password.mixed_case_count   = 1
+loose-validate_password.number_count       = 1
+loose-validate_password.special_char_count = 0
+CNF
+if [ "$MYSQL_ROLE" = "replica" ]; then
+  printf 'read_only = ON\nsuper_read_only = ON\n' >> /etc/mysql/mysql.conf.d/zz-campus.cnf
+fi
+retry apt-get install -y mysql-server mysql-client
+systemctl enable --now mysql
+systemctl restart mysql
+until mysqladmin ping --silent; do sleep 2; done
+mysql --version
+
+# --- 3. password policy component (local only, not replicated) -----------------
+mysql -e "SET sql_log_bin=0; INSTALL COMPONENT 'file://component_validate_password';" 2>/dev/null || true
+mysql -e "SHOW VARIABLES LIKE 'validate_password.%';"
+
+# --- 4. users (primary only; replicated to the replica through the binlog) -----
+SQL=$(mktemp) && chmod 600 "$SQL"
+if [ "$MYSQL_ROLE" = "primary" ]; then
+  cat > "$SQL" <<SQLEOF
+CREATE DATABASE IF NOT EXISTS campus;
+CREATE USER IF NOT EXISTS 'admin'@'localhost' IDENTIFIED BY '$(get_secret db/admin_password)';
+CREATE USER IF NOT EXISTS 'app_rw'@'${app_supernet_host}' IDENTIFIED BY '$(get_secret db/app_rw_password)' WITH MAX_USER_CONNECTIONS 60;
+CREATE USER IF NOT EXISTS 'app_ro'@'${app_supernet_host}' IDENTIFIED BY '$(get_secret db/app_ro_password)' WITH MAX_USER_CONNECTIONS 10;
+CREATE USER IF NOT EXISTS 'repl'@'${db_supernet_host}' IDENTIFIED BY '$(get_secret db/repl_password)' REQUIRE SSL;
+-- OS user mysqlbackup logs in through the unix socket, no password at all.
+CREATE USER IF NOT EXISTS 'mysqlbackup'@'localhost' IDENTIFIED WITH auth_socket;
+GRANT ALL PRIVILEGES ON campus.* TO 'admin'@'localhost';
+-- The app creates its own tables at startup, hence CREATE/ALTER/INDEX (see report 7).
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON campus.* TO 'app_rw'@'${app_supernet_host}';
+GRANT SELECT ON campus.* TO 'app_ro'@'${app_supernet_host}';
+GRANT REPLICATION SLAVE ON *.* TO 'repl'@'${db_supernet_host}';
+GRANT SELECT, SHOW VIEW, TRIGGER, EVENT, LOCK TABLES, PROCESS, REPLICATION CLIENT ON *.* TO 'mysqlbackup'@'localhost';
+SQLEOF
+  mysql < "$SQL"
+else
+  # --- 5. replica: follow the primary with GTID auto-positioning over TLS -------
+  until nc -z -w 3 "$PRIMARY_IP" 3306; do echo "waiting for primary $PRIMARY_IP:3306"; sleep 10; done
+  if [ -z "$(mysql -Nse 'SHOW REPLICA STATUS')" ]; then
+    cat > "$SQL" <<SQLEOF
+CHANGE REPLICATION SOURCE TO
+  SOURCE_HOST='$PRIMARY_IP', SOURCE_PORT=3306,
+  SOURCE_USER='repl', SOURCE_PASSWORD='$(get_secret db/repl_password)',
+  SOURCE_AUTO_POSITION=1, SOURCE_SSL=1, GET_SOURCE_PUBLIC_KEY=1,
+  SOURCE_CONNECT_RETRY=10;
+START REPLICA;
+SQLEOF
+    mysql < "$SQL"
+  fi
+fi
+shred -u "$SQL"
+
+# --- 6. hourly logical backup (RPO ${rpo_minutes} min) and lag metric ---------
+id mysqlbackup >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin mysqlbackup
+cat > /usr/local/bin/mysql-backup.sh <<'SCRIPT'
+#!/bin/bash
+# Logical backup of the campus DB to S3. Runs on every MySQL VM but only the
+# writable node (the current primary) uploads, so it keeps working after failover.
+set -euo pipefail
+BUCKET="$1"
+if [ "$(mysql -Nse 'SELECT @@global.read_only')" != "0" ]; then echo "read-only replica: skip"; exit 0; fi
+TS=$(date -u +%Y%m%dT%H%M%SZ)
+KEY="backups/mysql/campus-$TS.sql.gz"
+mysqldump --single-transaction --routines --triggers --events --no-tablespaces --set-gtid-purged=OFF campus \
+  | gzip -9 | aws s3 cp - "s3://$BUCKET/$KEY" --sse AES256 --only-show-errors
+echo "uploaded s3://$BUCKET/$KEY"
+SCRIPT
+cat > /usr/local/bin/mysql-replica-lag.sh <<'SCRIPT'
+#!/bin/bash
+# Publishes ReplicaLagSeconds (99999 if replication is broken) every minute.
+set -euo pipefail
+PREFIX="$1"
+STATUS=$(mysql -e 'SHOW REPLICA STATUS\G' || true)
+[ -z "$STATUS" ] && exit 0   # not a replica (primary or promoted): nothing to report
+IO=$(awk '/Replica_IO_Running:/ {print $2}' <<<"$STATUS")
+SQLT=$(awk '/Replica_SQL_Running:/ {print $2}' <<<"$STATUS")
+LAG=$(awk '/Seconds_Behind_Source:/ {print $2}' <<<"$STATUS")
+if [ "$IO" != "Yes" ] || [ "$SQLT" != "Yes" ] || [ "$LAG" = "NULL" ]; then LAG=99999; fi
+aws cloudwatch put-metric-data --namespace "$PREFIX/MySQL" --metric-name ReplicaLagSeconds \
+  --dimensions Cluster="$PREFIX-mysql" --unit Seconds --value "$LAG"
+SCRIPT
+chmod 0755 /usr/local/bin/mysql-backup.sh /usr/local/bin/mysql-replica-lag.sh
+
+cat > /etc/systemd/system/mysql-backup.service <<UNIT
+[Unit]
+Description=Hourly logical backup of MySQL campus DB to S3
+After=mysql.service
+[Service]
+Type=oneshot
+User=mysqlbackup
+Environment=AWS_DEFAULT_REGION=$REGION HOME=/tmp
+ExecStart=/usr/local/bin/mysql-backup.sh $BUCKET
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+UNIT
+cat > /etc/systemd/system/mysql-backup.timer <<UNIT
+[Unit]
+Description=Run mysql-backup every ${rpo_minutes} minutes (RPO)
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=${rpo_minutes}min
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+cat > /etc/systemd/system/mysql-replica-lag.service <<UNIT
+[Unit]
+Description=Publish MySQL replication lag to CloudWatch
+After=mysql.service
+[Service]
+Type=oneshot
+User=mysqlbackup
+Environment=AWS_DEFAULT_REGION=$REGION HOME=/tmp
+ExecStart=/usr/local/bin/mysql-replica-lag.sh $PREFIX
+NoNewPrivileges=yes
+PrivateTmp=yes
+UNIT
+cat > /etc/systemd/system/mysql-replica-lag.timer <<UNIT
+[Unit]
+Description=Publish replication lag every minute
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now mysql-backup.timer mysql-replica-lag.timer
+
+# --- 7. logs + metrics -----------------------------------------------------------
+usermod -aG adm cwagent 2>/dev/null || true
+start_cw_agent "${log_group}" /var/log/mysql/error.log /var/log/mysql/slow.log /var/log/${prefix}-bootstrap.log
+
+echo "bootstrap done: mysql $MYSQL_ROLE"

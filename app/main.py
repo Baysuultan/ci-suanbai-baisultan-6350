@@ -1,5 +1,7 @@
 """campus-app HTTP API (FastAPI)."""
 
+import hashlib
+import hmac
 import html
 import logging
 import socket
@@ -7,6 +9,7 @@ import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -122,6 +125,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "db_engine": settings.db_engine,
             "storage_backend": settings.storage_backend,
             "analytics": app.state.analytics.enabled,
+            "password_policy": {
+                "min_length": settings.password_min_length,
+                "require_symbol": settings.password_require_symbol,
+            },
         }
 
     @app.get("/healthz")
@@ -210,9 +217,49 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             headers = {"content-disposition": f'attachment; filename="{item.attachment_name}"'}
             return Response(data, media_type=item.attachment_type or "application/octet-stream", headers=headers)
 
+    def local_signature(item_id: int, key: str, exp: int) -> str:
+        msg = f"{item_id}:{key}:{exp}".encode()
+        return hmac.new(settings.secret_key.encode(), msg, hashlib.sha256).hexdigest()
+
+    @app.get("/api/items/{item_id}/attachment/url")
+    def attachment_url(item_id: int, request: Request, ttl: int | None = Query(None, ge=1, le=3600)):
+        """Short-lived download link: S3 presigned URL / GCS signed URL (or an app-signed link for local)."""
+        expires = ttl or settings.attachment_url_ttl
+        with db.session() as s:
+            item = get_or_404(s, item_id)
+            if not item.attachment_key:
+                raise HTTPException(404, "no attachment")
+            url = storage.presigned_url(item.attachment_key, item.attachment_name, item.attachment_type, expires)
+            exp = int(time.time()) + expires
+            if url is None:
+                sig = local_signature(item.id, item.attachment_key, exp)
+                url = str(request.url_for("signed_download", item_id=item.id).include_query_params(exp=exp, sig=sig))
+            app.state.analytics.record("presign", item.id)
+            return {
+                "url": url,
+                "expires_in": expires,
+                "expires_at": datetime.fromtimestamp(exp, UTC).isoformat(),
+                "backend": settings.storage_backend,
+            }
+
+    @app.get("/api/files/{item_id}", name="signed_download")
+    def signed_download(item_id: int, exp: int, sig: str):
+        """Download through an app-signed link (local backend only)."""
+        if exp < time.time():
+            raise HTTPException(403, "link expired")
+        with db.session() as s:
+            item = get_or_404(s, item_id)
+            if not item.attachment_key or not hmac.compare_digest(
+                sig, local_signature(item.id, item.attachment_key, exp)
+            ):
+                raise HTTPException(403, "invalid signature")
+            data = storage.get(item.attachment_key)
+            headers = {"content-disposition": f'attachment; filename="{item.attachment_name}"'}
+            return Response(data, media_type=item.attachment_type or "application/octet-stream", headers=headers)
+
     @app.post("/api/admin/check-password")
     def password_policy(body: PasswordIn):
-        return check_password(body.password, settings.password_min_length)
+        return check_password(body.password, settings.password_min_length, settings.password_require_symbol)
 
     return app
 

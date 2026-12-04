@@ -1,0 +1,10 @@
+# Accepted IaC findings (each one is in the report's security findings table).
+#
+# ALB security group: ingress 0.0.0.0/0 on 80/443 is the only public entry
+# point, required for a public website (80 only redirects to 443).
+AVD-AWS-0107
+AWS-0107
+# Egress 0.0.0.0/0 from nodes/DB VMs: needed for package updates, SSM,
+# CloudWatch and ECR through the NAT gateway. Inbound is what is restricted.
+AVD-AWS-0104
+AWS-0104

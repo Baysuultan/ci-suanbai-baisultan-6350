@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: campus
+  labels:
+    project: ci-suanbai-baisultan-6350
+    pod-security.kubernetes.io/enforce: restricted

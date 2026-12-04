@@ -1,0 +1,23 @@
+# Non-secret configuration. Secrets (DB password, SECRET_KEY, CLICKHOUSE_URL)
+# come from the campus-secrets Secret, created from SSM Parameter Store at
+# deploy time (never committed). The DB host in DB_URL is switched by scripts/drills/db-failover.sh.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: campus-config
+  namespace: campus
+  labels:
+    app: campus-app
+data:
+  APP_NAME: "Campus maps POIs"
+  APP_OWNER: "CHANGE-ME Full Name (student ID)" # TODO: your name and student ID, shown on / and /info
+  DB_URL: "mysql+pymysql://app_rw:${DB_PASSWORD}@10.93.20.10:3306/campus"
+  STORAGE_BACKEND: "s3"
+  BUCKET: "ci-suanbai-baisultan-6350-files"
+  AWS_REGION: "us-east-1"
+  AWS_DEFAULT_REGION: "us-east-1"
+  ATTACHMENT_URL_TTL: "300"
+  PASSWORD_MIN_LENGTH: "14"
+  PASSWORD_REQUIRE_SYMBOL: "false"
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: "json"

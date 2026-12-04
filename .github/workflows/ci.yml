@@ -1,17 +1,37 @@
-# Starting point only: lint + tests. Extending it (build, security scans,
-# push to a registry, deploy, rollback) is part of your project.
+# CI/CD for ci-suanbai-baisultan-6350 (Campus maps POIs).
+#
+# Every push and PR:  lint -> tests (incl. variant password policy) -> gitleaks
+#                     -> terraform fmt/validate + Trivy IaC scan + kubeconform
+#                     -> docker build -> Trivy image scan (fails on CRITICAL)
+# Push to main:       + push to ECR with an immutable tag (git SHA)
+#                     + deploy to k3s, gated by readiness (auto rollback on failure)
+#
+# AWS access: GitHub OIDC -> IAM role (terraform/bootstrap), no stored keys.
+# Repository variables (Settings -> Secrets and variables -> Actions -> Variables):
+#   AWS_ROLE_ARN    output github_deploy_role_arn of terraform/bootstrap (enables push)
+#   DEPLOY_ENABLED  "true" while the platform is up (enables the deploy job)
 name: ci
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  AWS_REGION: us-east-1
+  PREFIX: ci-suanbai-baisultan-6350
+  ECR_REPOSITORY: ci-suanbai-baisultan-6350/campus-app
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  test:
+  lint-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,5 +41,137 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
-      - run: ruff check . && ruff format --check .
-      - run: pytest -q
+      - name: Lint (ruff)
+        run: ruff check . && ruff format --check .
+      - name: Tests (app + variant password policy + presigned URLs)
+        run: pytest -q -rA
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # scan the whole git history
+      - name: gitleaks (fails the build on any finding)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  iac:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "latest"
+      - name: terraform fmt
+        run: terraform fmt -check -recursive terraform
+      - name: terraform validate (platform)
+        working-directory: terraform
+        run: terraform init -backend=false -input=false && terraform validate
+      - name: terraform validate (bootstrap)
+        working-directory: terraform/bootstrap
+        run: terraform init -backend=false -input=false && terraform validate
+      - name: Variant check (HPA target and thresholds match terraform.tfvars)
+        run: |
+          set -e
+          hpa=$(grep -E '^hpa_cpu_target' terraform/terraform.tfvars | grep -oE '[0-9]+')
+          grep -q "averageUtilization: $hpa" k8s/app/hpa.yaml && echo "HPA target $hpa% OK"
+      - name: Trivy IaC scan (Terraform + Kubernetes manifests)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          trivyignores: .trivyignore
+          severity: CRITICAL,HIGH,MEDIUM
+          exit-code: "0" # full report (all severities) for the findings table
+      - name: Trivy IaC gate (fail on CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          trivyignores: .trivyignore
+          severity: CRITICAL
+          exit-code: "1"
+      - name: kubeconform (Kubernetes schema validation)
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary -ignore-missing-schemas k8s/app k8s/logging
+
+  image:
+    needs: [lint-test, secret-scan]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC -> AWS
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      pushed: ${{ steps.push.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: |
+          docker build \
+            --build-arg APP_VERSION="1.0.${{ github.run_number }}" \
+            --build-arg GIT_SHA="${{ github.sha }}" \
+            -t campus-app:${{ github.sha }} .
+      - name: Trivy image scan (fail on CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: campus-app:${{ github.sha }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Trivy image report (HIGH and below, informational)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: campus-app:${{ github.sha }}
+          severity: HIGH,MEDIUM
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Configure AWS credentials (OIDC)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Login to ECR
+        id: ecr
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Image name
+        id: meta
+        if: steps.ecr.outcome == 'success'
+        run: echo "image=${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}" >> "$GITHUB_OUTPUT"
+      - name: Push to ECR (immutable tag = git SHA)
+        id: push
+        if: steps.ecr.outcome == 'success'
+        run: |
+          docker tag campus-app:${{ github.sha }} ${{ steps.meta.outputs.image }}
+          docker push ${{ steps.meta.outputs.image }}
+          aws ecr wait image-scan-complete --repository-name "$ECR_REPOSITORY" --image-id imageTag=${{ github.sha }} || true
+          aws ecr describe-image-scan-findings --repository-name "$ECR_REPOSITORY" --image-id imageTag=${{ github.sha }} \
+            --query 'imageScanFindings.findingSeverityCounts' || true
+
+  deploy:
+    needs: [image, iac]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true' && needs.image.outputs.pushed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Install Session Manager plugin
+        run: |
+          curl -sSLo /tmp/smp.deb https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb
+          sudo dpkg -i /tmp/smp.deb
+      - name: Deploy (fails and rolls back if readiness probes do not pass)
+        run: scripts/ci/deploy.sh "${{ needs.image.outputs.image }}"

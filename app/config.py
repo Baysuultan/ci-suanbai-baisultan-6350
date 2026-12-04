@@ -21,6 +21,10 @@ def env(name: str, default: str | None = None) -> str | None:
     return os.environ.get(name, default)
 
 
+def as_bool(value: str | None) -> bool:
+    return (value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str
@@ -35,6 +39,8 @@ class Settings:
     log_level: str
     log_format: str
     password_min_length: int
+    password_require_symbol: bool
+    attachment_url_ttl: int
 
     @property
     def db_engine(self) -> str:
@@ -85,5 +91,7 @@ def load_settings() -> Settings:
         secret_key=secret_key,
         log_level=(env("LOG_LEVEL", "INFO") or "INFO").upper(),
         log_format=(env("LOG_FORMAT", "json") or "json").lower(),
-        password_min_length=int(env("PASSWORD_MIN_LENGTH", "12") or 12),
+        password_min_length=int(env("PASSWORD_MIN_LENGTH", "14") or 14),
+        password_require_symbol=as_bool(env("PASSWORD_REQUIRE_SYMBOL", "false")),
+        attachment_url_ttl=min(max(int(env("ATTACHMENT_URL_TTL", "300") or 300), 1), 3600),
     )

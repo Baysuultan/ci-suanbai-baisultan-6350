@@ -1,23 +1,38 @@
--- EXAMPLE least-privilege users for MySQL 8.4. Adapt it; don't run it blindly.
--- Run as root. Replace the placeholder passwords with values from your
--- secret manager (never commit real ones).
+-- Least-privilege users for the self-hosted MySQL of ci-suanbai-baisultan-6350.
+-- In the cloud this is applied automatically by
+-- terraform/modules/database/templates/mysql.sh.tftpl with passwords read from
+-- SSM Parameter Store. This file documents the same statements for local use;
+-- the passwords below are placeholders, never real ones.
 
--- Server-side password policy (component shipped with MySQL 8.x):
+-- Server-side password policy (variant: min length 14, NO symbol required):
 INSTALL COMPONENT 'file://component_validate_password';
-SET GLOBAL validate_password.length = 12;
-SET GLOBAL validate_password.policy = 'MEDIUM';   -- upper/lower/digit/special
+SET PERSIST validate_password.length             = 14;
+SET PERSIST validate_password.policy             = 'MEDIUM';
+SET PERSIST validate_password.mixed_case_count   = 1;
+SET PERSIST validate_password.number_count       = 1;
+SET PERSIST validate_password.special_char_count = 0;
 
 CREATE DATABASE IF NOT EXISTS campus;
 
-CREATE USER 'admin'@'%'  IDENTIFIED BY 'CHANGE-ME-admin-Pw1!';
-CREATE USER 'app_rw'@'%' IDENTIFIED BY 'CHANGE-ME-rw-Passw0rd!' WITH MAX_USER_CONNECTIONS 50;
-CREATE USER 'app_ro'@'%' IDENTIFIED BY 'CHANGE-ME-ro-Passw0rd!' WITH MAX_USER_CONNECTIONS 10;
+-- admin: schema owner, local only (operators use SSM Session Manager), never used by the app.
+CREATE USER 'admin'@'localhost' IDENTIFIED BY 'PlaceholderAdmin2026';
+-- app_rw / app_ro: only from the app subnets 10.93.10.0/24 + 10.93.11.0/24.
+CREATE USER 'app_rw'@'10.93.10.0/255.255.254.0' IDENTIFIED BY 'PlaceholderReadWrite2026' WITH MAX_USER_CONNECTIONS 60;
+CREATE USER 'app_ro'@'10.93.10.0/255.255.254.0' IDENTIFIED BY 'PlaceholderReadOnly2026' WITH MAX_USER_CONNECTIONS 10;
+-- repl: only from the db subnets, TLS required.
+CREATE USER 'repl'@'10.93.20.0/255.255.254.0' IDENTIFIED BY 'PlaceholderReplica2026' REQUIRE SSL;
+-- mysqlbackup: OS user of the backup timer, unix-socket auth, no password.
+CREATE USER 'mysqlbackup'@'localhost' IDENTIFIED WITH auth_socket;
 
-GRANT ALL PRIVILEGES ON campus.* TO 'admin'@'%';
+GRANT ALL PRIVILEGES ON campus.* TO 'admin'@'localhost';
 -- CREATE/ALTER/INDEX because the app creates its tables on startup;
 -- drop them once tables are managed by migrations run as admin.
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX ON campus.* TO 'app_rw'@'%';
-GRANT SELECT ON campus.* TO 'app_ro'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON campus.* TO 'app_rw'@'10.93.10.0/255.255.254.0';
+GRANT SELECT ON campus.* TO 'app_ro'@'10.93.10.0/255.255.254.0';
+GRANT REPLICATION SLAVE ON *.* TO 'repl'@'10.93.20.0/255.255.254.0';
+GRANT SELECT, SHOW VIEW, TRIGGER, EVENT, LOCK TABLES, PROCESS, REPLICATION CLIENT ON *.* TO 'mysqlbackup'@'localhost';
 
--- Tighter: replace '%' with the app subnet, e.g. 'app_rw'@'10.42.2.%'.
-FLUSH PRIVILEGES;
+-- Expected denials (evidence for the report, see scripts/drills/db-checks.sh):
+--   app_rw: DROP TABLE campus.items          -> ERROR 1142 (DROP command denied)
+--   app_ro: INSERT INTO campus.items ...      -> ERROR 1142 (INSERT command denied)
+--   CREATE USER x IDENTIFIED BY 'Short1abc'  -> ERROR 1819 (does not satisfy the policy)

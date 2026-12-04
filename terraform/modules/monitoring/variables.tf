@@ -1,0 +1,13 @@
+variable "name_prefix" { type = string }
+variable "region" { type = string }
+variable "sns_topic_arn" { type = string }
+variable "alert_cpu_pct" { type = number }
+variable "alert_5xx_per_min" { type = number }
+variable "asg_name" { type = string }
+variable "alb_arn_suffix" { type = string }
+variable "tg_arn_suffix" { type = string }
+variable "mysql_instance_ids" { type = list(string) }
+variable "clickhouse_id" { type = string }
+variable "k3s_server_id" { type = string }
+variable "log_retention_days" { type = number }
+variable "replica_lag_seconds" { type = number }

@@ -1,0 +1,16 @@
+# Scrape the app's /metrics on every pod (after the CRDs from kube-prometheus-stack exist).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: campus-app
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: ["campus"]
+  selector:
+    matchLabels:
+      app: campus-app
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

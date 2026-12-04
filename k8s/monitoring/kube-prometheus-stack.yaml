@@ -1,0 +1,51 @@
+# In-cluster Prometheus + Grafana for app RED metrics, pod restarts and HPA
+# replicas (CloudWatch covers ALB, nodes and the DB tier). Installed by the
+# k3s helm-controller. Apply only while you collect monitoring evidence: it
+# uses ~1 GB of RAM on the agents.
+#   kubectl apply -f k8s/monitoring/kube-prometheus-stack.yaml
+#   (wait for CRDs)  kubectl apply -k k8s/monitoring/
+#   kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80
+# Grafana admin password: SSM /ci-suanbai-baisultan-6350/app/grafana_admin_password
+# (Secret monitoring/grafana-admin is created by the k3s server at boot).
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: kube-prometheus-stack
+  namespace: kube-system
+spec:
+  repo: https://prometheus-community.github.io/helm-charts
+  chart: kube-prometheus-stack
+  targetNamespace: monitoring
+  createNamespace: true
+  valuesContent: |-
+    alertmanager:
+      enabled: false   # alerting goes through CloudWatch -> SNS
+    kubeEtcd: {enabled: false}
+    kubeControllerManager: {enabled: false}
+    kubeScheduler: {enabled: false}
+    kubeProxy: {enabled: false}
+    prometheus:
+      prometheusSpec:
+        retention: 2d
+        scrapeInterval: 15s
+        podMonitorSelectorNilUsesHelmValues: false
+        serviceMonitorSelectorNilUsesHelmValues: false
+        resources:
+          requests: {cpu: 100m, memory: 300Mi}
+          limits: {memory: 700Mi}
+    grafana:
+      admin:
+        existingSecret: grafana-admin
+        userKey: admin-user
+        passwordKey: admin-password
+      resources:
+        requests: {cpu: 50m, memory: 128Mi}
+        limits: {memory: 256Mi}
+      sidecar:
+        dashboards:
+          enabled: true
+          label: grafana_dashboard
+          searchNamespace: ALL
+    prometheus-node-exporter:
+      tolerations:
+        - operator: Exists
