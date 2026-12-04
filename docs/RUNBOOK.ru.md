@@ -16,7 +16,7 @@
    terraform output github_deploy_role_arn
    ```
    Подтверди подписку SNS из письма. В GitHub → Settings → Secrets and variables → Actions → **Variables**: `AWS_ROLE_ARN` = вывод выше. Пуш в `main` теперь собирает образ и кладёт в ECR.
-4. В `k8s/app/configmap.yaml` впиши своё ФИО и ID в `APP_OWNER`.
+4. `APP_OWNER` в `k8s/app/configmap.yaml` уже заполнен: Suanbay Baysultan (67692).
 
 ## 1. Каждая сессия: поднять
 

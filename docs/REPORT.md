@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| Student | TODO full name, student ID |
+| Student | Suanbay Baysultan, ID 67692 |
 | Course / stream | CSS4005-ENG-? |
 | Track | AWS (own account, Free plan with credits) |
 | Region / zones | `us-east-1`, zones `us-east-1a`, `us-east-1b` |
