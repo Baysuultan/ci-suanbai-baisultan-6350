@@ -1,0 +1,9 @@
+2026-12-05 06:45 UTC
+kubectl -n campus get pods -o wide
+campus-app-78867cc778-s7886 1/1 Running ip-10-93-11-41 (us-east-1b)
+campus-app-78867cc778-zpcf4 1/1 Running ip-10-93-10-220 (us-east-1a)
+kubectl -n campus get hpa
+campus-app Deployment/campus-app cpu: 4%/70% min2 max8 replicas2
+curl /info
+{"app":"Campus maps POIs","owner":"Suanbay Baysultan (67692)","version":"1.0.13","git_sha":"0daa6dd","db_engine":"mysql","storage_backend":"s3","analytics":true,"password_policy":{"min_length":14,"require_symbol":false}}
+POST /api/items -> {"title":"Main library","description":"entrance A","id":1,...}

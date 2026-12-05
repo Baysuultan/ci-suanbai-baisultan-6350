@@ -1,0 +1,5 @@
+2026-12-05 07:20 UTC  presigned URL drill
+POST /api/items/1/attachment -> attachment_name README.md
+GET /api/items/1/attachment/url?ttl=30 -> S3 presigned URL, X-Amz-Expires=30, backend s3
+fetch immediately -> 200
+fetch after 35 s -> AccessDenied "Request has expired" (Expires 07:21:10Z, ServerTime 07:21:16Z)

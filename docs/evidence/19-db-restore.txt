@@ -1,0 +1,5 @@
+2026-12-05 07:24 UTC  scripts/drills/db-restore-test.sh
+uploaded s3://ci-suanbai-baisultan-6350-files/backups/mysql/campus-20261205T072401Z.sql.gz
+live items 20700 / restored items 20700
+restore time 1.5 s (RTO target 1800 s)
+backups: campus-20261205T063036Z.sql.gz (06:30 hourly), campus-20261205T072401Z.sql.gz (07:24)
