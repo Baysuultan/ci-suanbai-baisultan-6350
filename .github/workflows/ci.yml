@@ -147,6 +147,13 @@ jobs:
         id: push
         if: steps.ecr.outcome == 'success'
         run: |
+          # Tags are immutable: a re-run on the same commit reuses the image
+          # that is already in ECR instead of failing on the push.
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+               --image-ids imageTag=${{ github.sha }} >/dev/null 2>&1; then
+            echo "Image ${{ github.sha }} is already in ECR (immutable tag), skipping the push."
+            exit 0
+          fi
           docker tag campus-app:${{ github.sha }} ${{ steps.meta.outputs.image }}
           docker push ${{ steps.meta.outputs.image }}
           aws ecr wait image-scan-complete --repository-name "$ECR_REPOSITORY" --image-id imageTag=${{ github.sha }} || true
