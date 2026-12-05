@@ -1,0 +1,32 @@
+flowchart LR
+  user((Users)) -->|"HTTPS 443 (80 → 301)"| alb
+  gha["GitHub Actions<br/>OIDC role, no keys"] -->|push sha tag| ecr[("ECR campus-app<br/>scan on push")]
+  gha -->|"SSM port-forward 6443<br/>kubectl apply"| srv
+  subgraph vpc["VPC 10.93.0.0/16 · us-east-1 · prefix ci-suanbai-baisultan-6350"]
+    direction LR
+    subgraph pub["Public tier"]
+      alb["ALB (2 AZ)<br/>10.93.0.0/24 · 10.93.1.0/24<br/>health check /readyz"]
+      nat["NAT GW (1a)"]
+    end
+    subgraph app["App tier (k3s)"]
+      srv["k3s server t3.small<br/>10.93.10.10 · 1a"]
+      ag1["agents (ASG min2/max4)<br/>10.93.10.0/24 · 1a"]
+      ag2["agents (ASG)<br/>10.93.11.0/24 · 1b"]
+    end
+    subgraph db["DB tier (NACL)"]
+      my1[("MySQL primary<br/>10.93.20.10 · 1a<br/>EBS /var/lib/mysql")]
+      my2[("MySQL replica<br/>10.93.21.10 · 1b")]
+      ch[("ClickHouse<br/>10.93.20.20 · 1a")]
+    end
+  end
+  alb -->|"NodePort 30080 → Traefik"| ag1 & ag2
+  ag1 & ag2 -->|3306| my1
+  ag1 & ag2 -->|8123| ch
+  my1 -.->|GTID binlog| my2
+  my1 -->|hourly mysqldump| s3[("S3 ci-…-files<br/>versioning · lifecycle · BPA")]
+  ag1 & ag2 -->|presigned URLs| s3
+  dlm["DLM hourly EBS snapshots<br/>retain 30 d"] -.-> my1
+  ecr --> ag1 & ag2
+  ssm[("SSM Parameter Store<br/>SecureString")] -.-> srv & my1 & ch
+  cw["CloudWatch dashboard,<br/>7 alarms, logs"] --> sns["SNS email"]
+  budget["AWS Budget $40"] --> sns
