@@ -1,0 +1,90 @@
+[08:54:12] == ci-suanbai-baisultan-6350-mysql-primary ==
+--- listening ports (ss -tulpn)
+tcp   LISTEN 0      4096         127.0.0.54:53         0.0.0.0:*    users:(("systemd-resolve",pid=337,fd=17))
+tcp   LISTEN 0      150           127.0.0.1:3306       0.0.0.0:*    users:(("mysqld",pid=2702,fd=24))        
+tcp   LISTEN 0      4096      127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=337,fd=15))
+tcp   LISTEN 0      70            127.0.0.1:33060      0.0.0.0:*    users:(("mysqld",pid=2702,fd=21))        
+tcp   LISTEN 0      150         10.93.20.10:3306       0.0.0.0:*    users:(("mysqld",pid=2702,fd=26))        
+--- service users
+mysql        mysqld
+root         amazon-ssm-agen
+--- ssh
+inactive
+ssh: inactive
+disabled
+--- automatic updates
+active
+APT::Periodic::Unattended-Upgrade "1";
+--- IMDSv2
+IMDSv1 without token: HTTP 401
+● mysql.service - MySQL Community Server
+     Loaded: loaded (/usr/lib/systemd/system/mysql.service; enabled; preset: enabled)
+     Active: active (running) since Sat 2026-12-05 08:52:08 UTC; 2min 9s ago
+   Main PID: 2702 (mysqld)
+     Status: "Server is operational"
+	failed to run commands: exit status 4
+[08:54:22] == ci-suanbai-baisultan-6350-clickhouse ==
+--- listening ports (ss -tulpn)
+tcp   LISTEN 0      4096        10.93.20.20:8123      0.0.0.0:*    users:(("clickhouse-serv",pid=2609,fd=55))
+tcp   LISTEN 0      4096        10.93.20.20:9000      0.0.0.0:*    users:(("clickhouse-serv",pid=2609,fd=56))
+tcp   LISTEN 0      4096        10.93.20.20:9004      0.0.0.0:*    users:(("clickhouse-serv",pid=2609,fd=57))
+tcp   LISTEN 0      4096        10.93.20.20:9005      0.0.0.0:*    users:(("clickhouse-serv",pid=2609,fd=58))
+tcp   LISTEN 0      4096        10.93.20.20:9009      0.0.0.0:*    users:(("clickhouse-serv",pid=2609,fd=47))
+tcp   LISTEN 0      4096      127.0.0.53%lo:53        0.0.0.0:*    users:(("systemd-resolve",pid=333,fd=15)) 
+tcp   LISTEN 0      4096          127.0.0.1:9000      0.0.0.0:*    users:(("clickhouse-serv",pid=2609,fd=52))
+tcp   LISTEN 0      4096          127.0.0.1:9004      0.0.0.0:*    users:(("clickhouse-serv",pid=2609,fd=53))
+tcp   LISTEN 0      4096          127.0.0.1:9005      0.0.0.0:*    users:(("clickhouse-serv",pid=2609,fd=54))
+tcp   LISTEN 0      4096          127.0.0.1:9009      0.0.0.0:*    users:(("clickhouse-serv",pid=2609,fd=46))
+tcp   LISTEN 0      4096          127.0.0.1:8123      0.0.0.0:*    users:(("clickhouse-serv",pid=2609,fd=51))
+tcp   LISTEN 0      4096         127.0.0.54:53        0.0.0.0:*    users:(("systemd-resolve",pid=333,fd=17)) 
+--- service users
+clickhouse   ClickHouseWatch
+clickhouse   clickhouse-serv
+root         amazon-ssm-agen
+--- ssh
+inactive
+ssh: inactive
+disabled
+--- automatic updates
+active
+APT::Periodic::Unattended-Upgrade "1";
+--- IMDSv2
+IMDSv1 without token: HTTP 401
+● clickhouse-server.service - ClickHouse Server (analytic DBMS for big data)
+     Loaded: loaded (/usr/lib/systemd/system/clickhouse-server.service; enabled; preset: enabled)
+     Active: active (running) since Sat 2026-12-05 08:51:53 UTC; 2min 31s ago
+   Main PID: 2609 (clickhouse-serv)
+      Tasks: 198 (limit: 1753)
+	failed to run commands: exit status 4
+[08:54:30] == ci-suanbai-baisultan-6350-k3s-server ==
+--- listening ports (ss -tulpn)
+tcp   LISTEN 0      4096          127.0.0.1:6444       0.0.0.0:*    users:(("k3s-server",pid=1961,fd=19))    
+tcp   LISTEN 0      4096          127.0.0.1:10249      0.0.0.0:*    users:(("k3s-server",pid=1961,fd=231))   
+tcp   LISTEN 0      4096          127.0.0.1:10248      0.0.0.0:*    users:(("k3s-server",pid=1961,fd=209))   
+tcp   LISTEN 0      4096          127.0.0.1:10257      0.0.0.0:*    users:(("k3s-server",pid=1961,fd=188))   
+tcp   LISTEN 0      4096          127.0.0.1:10256      0.0.0.0:*    users:(("k3s-server",pid=1961,fd=230))   
+tcp   LISTEN 0      4096          127.0.0.1:10259      0.0.0.0:*    users:(("k3s-server",pid=1961,fd=247))   
+tcp   LISTEN 0      4096          127.0.0.1:10258      0.0.0.0:*    users:(("k3s-server",pid=1961,fd=236))   
+tcp   LISTEN 0      4096      127.0.0.53%lo:53         0.0.0.0:*    users:(("systemd-resolve",pid=341,fd=15))
+tcp   LISTEN 0      4096          127.0.0.1:10010      0.0.0.0:*    users:(("containerd",pid=1980,fd=15))    
+tcp   LISTEN 0      4096         127.0.0.54:53         0.0.0.0:*    users:(("systemd-resolve",pid=341,fd=17))
+tcp   LISTEN 0      4096                  *:6443             *:*    users:(("k3s-server",pid=1961,fd=10))    
+tcp   LISTEN 0      4096                  *:10250            *:*    users:(("k3s-server",pid=1961,fd=210))   
+--- service users
+root         amazon-ssm-agen
+root         k3s-server
+--- ssh
+inactive
+ssh: inactive
+disabled
+--- automatic updates
+active
+APT::Periodic::Unattended-Upgrade "1";
+--- IMDSv2
+IMDSv1 without token: HTTP 401
+● k3s.service - Lightweight Kubernetes
+     Loaded: loaded (/etc/systemd/system/k3s.service; enabled; preset: enabled)
+     Active: active (running) since Sat 2026-12-05 08:50:48 UTC; 3min 44s ago
+       Docs: https://k3s.io
+   Main PID: 1961 (k3s-server)
+	

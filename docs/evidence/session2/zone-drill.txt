@@ -1,0 +1,26 @@
+Connection to 127.0.0.1 6443 port [tcp/*] succeeded!
+NAME              STATUS   ROLES           AGE   VERSION        ZONE
+ip-10-93-10-10    Ready    control-plane   31m   v1.37.3+k3s1   us-east-1a
+ip-10-93-10-153   Ready    <none>          77s   v1.37.3+k3s1   us-east-1a
+ip-10-93-11-12    Ready    <none>          31m   v1.37.3+k3s1   us-east-1b
+NAME                          READY   STATUS    RESTARTS   AGE    IP          NODE              NOMINATED NODE   READINESS GATES
+campus-app-7bcc9b7f7c-q67n2   0/1     Running   0          12s    10.42.3.3   ip-10-93-10-153   <none>           <none>
+campus-app-7bcc9b7f7c-z9477   1/1     Running   0          6m5s   10.42.2.7   ip-10-93-11-12    <none>           <none>
+[09:22:47] draining zone us-east-1b: node/ip-10-93-11-12
+node/ip-10-93-11-12 cordoned
+node/ip-10-93-11-12 already cordoned
+Warning: ignoring DaemonSet-managed Pods: logging/fluent-bit-p565s
+evicting pod kube-system/traefik-5955db46cb-zg89d
+evicting pod campus/campus-app-7bcc9b7f7c-z9477
+pod/traefik-5955db46cb-zg89d evicted
+pod/campus-app-7bcc9b7f7c-z9477 evicted
+node/ip-10-93-11-12 drained
+NAME                          READY   STATUS    RESTARTS   AGE   IP          NODE              NOMINATED NODE   READINESS GATES
+campus-app-7bcc9b7f7c-q67n2   1/1     Running   0          52s   10.42.3.3   ip-10-93-10-153   <none>           <none>
+campus-app-7bcc9b7f7c-tpwkw   1/1     Running   0          37s   10.42.3.5   ip-10-93-10-153   <none>           <none>
+NAME              STATUS                     ROLES           AGE    VERSION        ZONE
+ip-10-93-10-10    Ready                      control-plane   32m    v1.37.3+k3s1   us-east-1a
+ip-10-93-10-153   Ready                      <none>          119s   v1.37.3+k3s1   us-east-1a
+ip-10-93-11-12    Ready,SchedulingDisabled   <none>          32m    v1.37.3+k3s1   us-east-1b
+[09:23:27] user-visible impact while draining: requests=48 failed=0 (0.00%) longest_outage=0.0s
+[09:23:27] restore with: kubectl uncordon node/ip-10-93-11-12  && (cd terraform && terraform apply)

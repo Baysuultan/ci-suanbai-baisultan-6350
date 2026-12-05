@@ -1,0 +1,51 @@
+Connection to 127.0.0.1 6443 port [tcp/*] succeeded!
+[09:19:58] deleting pod campus-app-7bcc9b7f7c-25pcr
+pod "campus-app-7bcc9b7f7c-25pcr" deleted
+pod/campus-app-7bcc9b7f7c-25pcr condition met
+pod/campus-app-7bcc9b7f7c-z9477 condition met
+pod/campus-app-7bcc9b7f7c-zgtxn condition met
+NAME                          READY   STATUS    RESTARTS   AGE     IP           NODE             NOMINATED NODE   READINESS GATES
+campus-app-7bcc9b7f7c-z9477   1/1     Running   0          3m29s   10.42.2.7    ip-10-93-11-12   <none>           <none>
+campus-app-7bcc9b7f7c-zgtxn   1/1     Running   0          12s     10.42.1.11   ip-10-93-10-22   <none>           <none>
+[09:20:13] terminating agent i-004c33d97e0feb9f8 (desired capacity unchanged -> ASG launches a replacement)
+{
+    "Activity": {
+        "ActivityId": "67d68916-0426-100c-1f1a-dd5a1c7abee1",
+        "AutoScalingGroupName": "ci-suanbai-baisultan-6350-k3s-agents-asg",
+        "Description": "Terminating EC2 instance: i-004c33d97e0feb9f8",
+        "Cause": "At 2026-12-05T09:20:14Z instance i-004c33d97e0feb9f8 was taken out of service in response to a user request.",
+        "StartTime": "2026-12-05T09:20:14.212000+00:00",
+        "StatusCode": "InProgress",
+        "Progress": 0,
+        "Details": "{\"Availability Zone ID\":\"use1-az1\",\"Subnet ID\":\"subnet-0112fa92007ecc3f6\",\"Availability Zone\":\"us-east-1a\"}"
+    }
+}
+i-004c33d97e0feb9f8	us-east-1a	Terminating
+i-04a8f1d7f4c318756	us-east-1b	InService
+i-0c43c49ecb350c436	us-east-1a	InService
+[09:20:32] ASG InService (without the victim): 2, Ready nodes (without ip-10-93-10-22): 2
+i-004c33d97e0feb9f8	us-east-1a	Terminating
+i-04a8f1d7f4c318756	us-east-1b	InService
+i-0c43c49ecb350c436	us-east-1a	InService
+[09:20:49] ASG InService (without the victim): 2, Ready nodes (without ip-10-93-10-22): 2
+i-004c33d97e0feb9f8	us-east-1a	Terminating
+i-04a8f1d7f4c318756	us-east-1b	InService
+i-0c43c49ecb350c436	us-east-1a	InService
+[09:21:06] ASG InService (without the victim): 2, Ready nodes (without ip-10-93-10-22): 2
+i-004c33d97e0feb9f8	us-east-1a	Terminating
+i-04a8f1d7f4c318756	us-east-1b	InService
+i-0c43c49ecb350c436	us-east-1a	InService
+[09:21:24] ASG InService (without the victim): 2, Ready nodes (without ip-10-93-10-22): 2
+i-04a8f1d7f4c318756	us-east-1b	InService
+i-0c43c49ecb350c436	us-east-1a	InService
+[09:21:42] ASG InService (without the victim): 2, Ready nodes (without ip-10-93-10-22): 3
+[09:21:42] replacement agent Ready after 88 s
+node "ip-10-93-10-22" deleted
+NAME              STATUS   ROLES           AGE   VERSION        ZONE
+ip-10-93-10-10    Ready    control-plane   30m   v1.37.3+k3s1   us-east-1a
+ip-10-93-10-153   Ready    <none>          15s   v1.37.3+k3s1   us-east-1a
+ip-10-93-11-12    Ready    <none>          30m   v1.37.3+k3s1   us-east-1b
+NAME                          READY   STATUS    RESTARTS   AGE    IP           NODE             NOMINATED NODE   READINESS GATES
+campus-app-7bcc9b7f7c-z9477   1/1     Running   0          5m2s   10.42.2.7    ip-10-93-11-12   <none>           <none>
+campus-app-7bcc9b7f7c-zgtxn   1/1     Running   0          105s   10.42.1.11   ip-10-93-10-22   <none>           <none>
+[09:21:44] user-visible impact: requests=93 failed=17 (18.28%) longest_outage=6.3s
