@@ -49,17 +49,21 @@ loose-validate_password.mixed_case_count   = 1
 loose-validate_password.number_count       = 1
 loose-validate_password.special_char_count = 0
 CNF
-if [ "$MYSQL_ROLE" = "replica" ]; then
-  printf 'read_only = ON\nsuper_read_only = ON\n' >> /etc/mysql/mysql.conf.d/zz-campus.cnf
-fi
+# read_only must NOT be in the config while the package installs: the
+# mysql-server postinst runs SQL on a temporary server and hangs on a
+# super_read_only datadir. It is added below, after the component install.
 retry apt-get install -y mysql-server mysql-client
 systemctl enable --now mysql
-systemctl restart mysql
 until mysqladmin ping --silent; do sleep 2; done
 mysql --version
 
 # --- 3. password policy component (local only, not replicated) -----------------
 mysql -e "SET sql_log_bin=0; INSTALL COMPONENT 'file://component_validate_password';" 2>/dev/null || true
+if [ "$MYSQL_ROLE" = "replica" ]; then
+  printf 'read_only = ON\nsuper_read_only = ON\n' >> /etc/mysql/mysql.conf.d/zz-campus.cnf
+fi
+systemctl restart mysql
+until mysqladmin ping --silent; do sleep 2; done
 mysql -e "SHOW VARIABLES LIKE 'validate_password.%';"
 
 # --- 4. users (primary only; replicated to the replica through the binlog) -----
