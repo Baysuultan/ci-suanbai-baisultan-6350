@@ -34,6 +34,14 @@ variable "github_repo" {
   description = "owner/name of the GitHub repository allowed to assume the deploy role."
   type        = string
 }
+variable "github_owner_id" {
+  description = "Numeric GitHub id of the repository owner. This account issues OIDC subjects in the immutable form repo:OWNER@OWNER_ID/NAME@REPO_ID:..."
+  type        = string
+}
+variable "github_repo_id" {
+  description = "Numeric GitHub id of the repository (see github_owner_id)."
+  type        = string
+}
 variable "alert_email" {
   description = "Email for budget and alarm notifications. Personal data: pass it with TF_VAR_alert_email or a git-ignored *.auto.tfvars, never commit it."
   type        = string
@@ -45,6 +53,9 @@ locals {
   p         = var.name_prefix
   account   = data.aws_caller_identity.current.account_id
   param_arn = "arn:aws:ssm:${var.region}:${local.account}:parameter/${local.p}"
+
+  github_owner = split("/", var.github_repo)[0]
+  github_name  = split("/", var.github_repo)[1]
 }
 
 # --- Terraform state bucket ---------------------------------------------------
@@ -152,10 +163,15 @@ data "aws_iam_policy_document" "github_assume" {
       values   = ["sts.amazonaws.com"]
     }
     # Only the main branch of this repository (push builds, deploys, rollbacks).
+    # GitHub may issue the subject with names only or with immutable numeric ids,
+    # so both spellings of the same main branch are allowed.
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/main"]
+      values = [
+        "repo:${var.github_repo}:ref:refs/heads/main",
+        "repo:${local.github_owner}@${var.github_owner_id}/${local.github_name}@${var.github_repo_id}:ref:refs/heads/main",
+      ]
     }
   }
 }
