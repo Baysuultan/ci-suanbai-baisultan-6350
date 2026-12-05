@@ -1,0 +1,29 @@
+# =============================================================================
+# k3s node common part: kubelet ECR credential provider + k3s install helper.
+# The kubelet gets ECR pull credentials from the node's IAM role, so no
+# imagePullSecret and no registry password ever exist (tokens live 12 h).
+# =============================================================================
+K3S_SERVER_IP="${server_ip}"
+mkdir -p /etc/rancher/k3s /var/lib/rancher/credentialprovider/bin
+retry curl -fsSLo /var/lib/rancher/credentialprovider/bin/ecr-credential-provider \
+  "https://artifacts.k8s.io/binaries/cloud-provider-aws/${ecr_provider_version}/linux/amd64/ecr-credential-provider-linux-amd64"
+chmod 0755 /var/lib/rancher/credentialprovider/bin/ecr-credential-provider
+# k3s picks this config up automatically from /var/lib/rancher/credentialprovider/.
+cat > /var/lib/rancher/credentialprovider/config.yaml <<'YAML'
+apiVersion: kubelet.config.k8s.io/v1
+kind: CredentialProviderConfig
+providers:
+  - name: ecr-credential-provider
+    matchImages:
+      - "*.dkr.ecr.*.amazonaws.com"
+    defaultCacheDuration: "6h"
+    apiVersion: credentialprovider.kubelet.k8s.io/v1
+YAML
+
+# Join token: read from SSM at boot, kept in a root-only file (never in user data).
+write_secret_file k3s/token /etc/rancher/k3s/token root:root
+
+install_k3s() { # <server|agent>
+  retry curl -sfL https://get.k3s.io -o /tmp/k3s-install.sh
+  INSTALL_K3S_CHANNEL="${k3s_channel}" INSTALL_K3S_VERSION="${k3s_version}" INSTALL_K3S_EXEC="$1" sh /tmp/k3s-install.sh
+}

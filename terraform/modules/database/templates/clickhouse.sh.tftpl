@@ -1,0 +1,54 @@
+# =============================================================================
+# ClickHouse analytics node. Appended to common.sh.
+#  - official ClickHouse apt repository, runs as the clickhouse user
+#  - listens on 127.0.0.1 and the private IP only; SG allows 8123 from k3s nodes
+#  - user "analytics" (password from SSM, sha256 in config) limited to the app
+#    subnets and the campus database; "default" user limited to localhost
+# =============================================================================
+retry curl -fsSL https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key \
+  -o /tmp/clickhouse.key
+gpg --dearmor --yes -o /usr/share/keyrings/clickhouse-keyring.gpg /tmp/clickhouse.key
+echo "deb [signed-by=/usr/share/keyrings/clickhouse-keyring.gpg arch=amd64] https://packages.clickhouse.com/deb stable main" \
+  > /etc/apt/sources.list.d/clickhouse.list
+retry apt-get update -y
+retry apt-get install -y clickhouse-server clickhouse-client
+
+cat > /etc/clickhouse-server/config.d/campus.xml <<XML
+<clickhouse>
+  <listen_host>127.0.0.1</listen_host>
+  <listen_host>$PRIVATE_IP</listen_host>
+  <!-- small VM: keep caches modest -->
+  <mark_cache_size>268435456</mark_cache_size>
+  <max_server_memory_usage_to_ram_ratio>0.75</max_server_memory_usage_to_ram_ratio>
+  <logger><level>information</level></logger>
+</clickhouse>
+XML
+
+HASH=$(get_secret clickhouse/analytics_password | tr -d '\n' | sha256sum | cut -d' ' -f1)
+umask 027
+cat > /etc/clickhouse-server/users.d/campus.xml <<XML
+<clickhouse>
+  <users>
+    <default>
+      <networks replace="replace"><ip>::1</ip><ip>127.0.0.1</ip></networks>
+    </default>
+    <analytics>
+      <password_sha256_hex>$HASH</password_sha256_hex>
+      <networks><ip>${app_supernet}</ip></networks>
+      <profile>default</profile>
+      <quota>default</quota>
+      <allow_databases><database>campus</database></allow_databases>
+    </analytics>
+  </users>
+</clickhouse>
+XML
+umask 022
+chown -R clickhouse:clickhouse /etc/clickhouse-server/config.d /etc/clickhouse-server/users.d
+systemctl enable clickhouse-server
+systemctl restart clickhouse-server
+until clickhouse-client -q 'SELECT 1' >/dev/null 2>&1; do sleep 2; done
+clickhouse-client -q 'CREATE DATABASE IF NOT EXISTS campus'
+
+usermod -aG clickhouse cwagent 2>/dev/null || true
+start_cw_agent "${log_group}" /var/log/clickhouse-server/clickhouse-server.err.log /var/log/${prefix}-bootstrap.log
+echo "bootstrap done: clickhouse"

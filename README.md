@@ -1,29 +1,137 @@
-# campus-app — final project template
+# Campus maps POIs — a production-grade platform on AWS
 
-> **CSS4005 Cloud Infrastructure Construction — Final Project template (Narxoz University).** Click **“Use this template”** to create your own public repo.
-> Assignment: [final-project.pdf](https://weeebdev-edu.github.io/css4005/pdfs/final-project.pdf) · Rubric: [final-project-rubric.pdf](https://weeebdev-edu.github.io/css4005/pdfs/final-project-rubric.pdf) · Report template: [final-project-report-template.pdf](https://weeebdev-edu.github.io/css4005/pdfs/final-project-report-template.pdf) · Free tier guide: [free-tier-guide.pdf](https://weeebdev-edu.github.io/css4005/pdfs/free-tier-guide.pdf)
+**CSS4005 Cloud Infrastructure Construction, final project.** Resource prefix `ci-suanbai-baisultan-6350`.
 
+A small FastAPI service that stores campus points of interest (buildings, entrances, canteens, the library) runs on a **self-built platform**. The platform is a 3-tier VPC in two zones, a k3s cluster on autoscaled EC2, an ALB with HTTPS, self-hosted MySQL (primary and replica) plus ClickHouse, S3 with presigned URLs, IAM roles with no keys, SSM secrets, CloudWatch alarms and logs, and GitHub Actions with OIDC, image and IaC scans, and deploy and rollback gated by readiness. Terraform defines all of it, and it is rebuilt from code for every work session.
 
-A small, production-shaped web service that you **deploy and operate** for your
-final project. The app is done for you, already observable and configurable.
-Your job is everything around it: infrastructure, containers, orchestration,
-CI/CD, secrets, monitoring, logging, security and the database.
+> Started from the course template [weeebdev-edu/css4005-final-project](https://github.com/weeebdev-edu/css4005-final-project). The app is mostly unchanged. What is added is the platform around it, plus two app changes the variant needs: a configurable password policy and presigned download URLs.
 
-Click **Use this template** to create your own repository (public, so it works
-as a portfolio). Read your course's final-project assignment for the exact
-requirements and your personal variant.
+## Architecture
 
-## What the app does
+```mermaid
+flowchart LR
+  user((Users)) -->|HTTPS 443 / 80→443| alb[ALB ci-…-alb<br/>public 10.93.0.0/24 + 10.93.1.0/24<br/>self-signed cert]
+  subgraph vpc[VPC 10.93.0.0/16 · us-east-1]
+    subgraph a[us-east-1a]
+      nat[NAT GW]
+      srv[k3s server t3.small<br/>10.93.10.10]
+      ag1[k3s agent<br/>app 10.93.10.0/24]
+      my1[(MySQL primary<br/>10.93.20.10 + EBS)]
+      ch[(ClickHouse<br/>10.93.20.20)]
+    end
+    subgraph b[us-east-1b]
+      ag2[k3s agent<br/>app 10.93.11.0/24]
+      ag3[k3s agent<br/>scaled by ASG]
+      my2[(MySQL replica<br/>10.93.21.10 + EBS)]
+    end
+  end
+  alb -->|NodePort 30080 → Traefik → /readyz| ag1 & ag2 & ag3
+  ag1 & ag2 & ag3 -->|3306| my1
+  ag1 & ag2 & ag3 -->|8123| ch
+  my1 -.->|GTID binlog over TLS| my2
+  my1 -->|hourly mysqldump| s3[(S3 ci-…-files<br/>versioning · lifecycle · BPA)]
+  ag1 & ag2 & ag3 -->|presigned URLs| s3
+  ecr[(ECR scan on push)] --> ag1 & ag2 & ag3
+  ssm[(SSM Parameter Store<br/>SecureString)] --> srv & ag1 & my1 & ch
+  gha[GitHub Actions<br/>OIDC] -->|push image| ecr
+  gha -->|SSM port-forward 6443| srv
+  cw[CloudWatch<br/>alarms · dashboard · logs] --> sns[SNS email]
+```
 
-- Stores **items** (title, description) in a relational database:
-  **PostgreSQL** or **MySQL**.
-- Stores **attachments** in object storage: a local folder, **Amazon S3** or
-  **Google Cloud Storage**.
-- Optionally records every write as an event in **ClickHouse** (analytics).
-- Exposes **health checks**, **Prometheus metrics** and **JSON logs**.
-- Has a **password policy checker** you can use in your security checks.
+| Tier | Zone a | Zone b | Route |
+|---|---|---|---|
+| public (ALB, NAT) | 10.93.0.0/24 | 10.93.1.0/24 | 0.0.0.0/0 → IGW |
+| app (k3s) | 10.93.10.0/24 | 10.93.11.0/24 | 0.0.0.0/0 → NAT, S3 → gateway endpoint |
+| db (MySQL, ClickHouse) | 10.93.20.0/24 | 10.93.21.0/24 | 0.0.0.0/0 → NAT, S3 → gateway endpoint |
 
-## Run it locally (5 minutes)
+Security groups are chained by reference: internet → `alb-sg` (80/443) → `node-sg` (30080) → `mysql-sg` (3306) and `clickhouse-sg` (8123). A stateless NACL on the db subnets is a second layer. There is no SSH anywhere, and operators use SSM Session Manager. Architecture decisions: [docs/adr](docs/adr).
+
+## Variant applied
+
+| Field | Value | Where it is applied |
+|---|---|---|
+| theme | Campus maps POIs | `APP_NAME` in [k8s/app/configmap.yaml](k8s/app/configmap.yaml); items are campus POIs |
+| resource_prefix | ci-suanbai-baisultan-6350 | [terraform/terraform.tfvars](terraform/terraform.tfvars) → every resource name, plus a `Project` tag through `default_tags` |
+| vpc_cidr | 10.93.0.0/16 | [modules/network](terraform/modules/network/main.tf): 6 × /24 subnets |
+| traffic_pattern | spiky | ASG target tracking with 1-minute metrics ([cluster](terraform/modules/cluster/main.tf)); HPA scales up with no stabilization window ([hpa.yaml](k8s/app/hpa.yaml)); [k6 spike test](scripts/k6/spike.js) |
+| rpo | 1 h | DLM snapshot every 1 h, `mysqldump` timer every 60 min, async replication ([database](terraform/modules/database)) |
+| rto | 30 min | [db-failover.sh](scripts/drills/db-failover.sh) and [db-restore-test.sh](scripts/drills/db-restore-test.sh) print the measured time |
+| monthly_budget_usd | 40 | AWS Budget with alerts at 50/80/100 % and a forecast alert ([bootstrap](terraform/bootstrap/main.tf)) |
+| db_engine | mysql | MySQL primary in 1a and replica in 1b on EC2, GTID replication |
+| clickhouse_required | yes | ClickHouse VM, `CLICKHOUSE_URL` from SSM |
+| cluster | k3s-on-autoscaled-vms | k3s server, plus agents in an ASG (min 2, max 4, two zones) that join with a token from SSM |
+| hpa_cpu_target | 70 | [k8s/app/hpa.yaml](k8s/app/hpa.yaml) `averageUtilization: 70`, min 2 |
+| password_min_length | 14 | MySQL `validate_password.length=14`, app `PASSWORD_MIN_LENGTH=14`, CI test [tests/test_variant.py](tests/test_variant.py) |
+| password_require_symbol | no | `validate_password.special_char_count=0`, [app/security.py](app/security.py), `random_password special=false` |
+| alert_cpu_pct | 70 | CloudWatch alarm `…-agents-cpu-above-70` ([monitoring](terraform/modules/monitoring/main.tf)) |
+| alert_5xx_per_min | 20 | CloudWatch alarm `…-5xx-above-20-per-min` (target 5xx + ALB 5xx) |
+| backup_retention_days | 30 | DLM retains 30 days; the S3 lifecycle rule expires `backups/` after 30 days |
+
+CI checks that the variant values stay consistent between `terraform.tfvars`, the manifests and the app (`tests/test_variant.py`).
+
+## Repository layout
+
+```
+app/                     FastAPI service (template) + password policy + presigned URLs
+tests/                   pytest: app, variant policy, presigned URLs (moto for S3)
+terraform/
+  bootstrap/             persistent: state bucket, ECR, GitHub OIDC role, SNS, $40 budget
+  terraform.tfvars       the variant (no secrets)
+  main.tf                wires the modules
+  templates/             common VM bootstrap (packages, AWS CLI, CloudWatch agent, no SSH)
+  modules/network        VPC, 6 subnets, IGW, NAT, routes, S3 endpoint, NACL on db subnets
+  modules/security       security groups chained by reference
+  modules/iam            one least-privilege instance role per VM role
+  modules/secrets        random_password → SSM SecureString
+  modules/storage        S3 bucket: versioning, SSE, BPA, TLS-only, lifecycle
+  modules/database       MySQL primary/replica + EBS + DLM, ClickHouse (startup scripts in templates/)
+  modules/cluster        k3s server, agent launch template + ASG + scaling, ALB + HTTPS
+  modules/monitoring     log groups, 7 alarms, dashboard, saved Logs Insights queries
+k8s/app/                 Namespace, ConfigMap, Deployment, Service, Ingress, HPA, PDB (kustomize)
+k8s/logging/             Fluent Bit DaemonSet → CloudWatch Logs
+k8s/monitoring/          kube-prometheus-stack (k3s HelmChart), PodMonitor, Grafana dashboard
+scripts/                 kube-tunnel, CI deploy/rollback, drills (failover, restore, zone, self-healing), k6
+.github/workflows/       ci.yml (lint → test → gitleaks → IaC → build → scan → push → deploy), rollback.yml
+docs/                    ADRs, report draft, runbook
+```
+
+## Deploy it
+
+Prerequisites: an AWS account (Free plan with credits is enough, with free-tier instance types only), AWS CLI v2 configured for it, the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), Terraform ≥ 1.10, kubectl, jq.
+
+```bash
+# 1. Once: persistent pieces (state bucket, ECR, CI role, alerts, budget)
+cd terraform/bootstrap
+export TF_VAR_alert_email="you@example.com"     # personal: never commit it
+terraform init && terraform apply
+# confirm the SNS subscription email; then in GitHub → Settings → Variables:
+#   AWS_ROLE_ARN = $(terraform output -raw github_deploy_role_arn)
+
+# 2. Each session: the platform (~6–8 min)
+cd ..
+terraform init && time terraform apply
+
+# 3. Deploy the app: set DEPLOY_ENABLED=true and re-run CI on main, or by hand:
+scripts/ci/deploy.sh <account>.dkr.ecr.us-east-1.amazonaws.com/ci-suanbai-baisultan-6350/campus-app:<sha>
+curl -k "$(terraform -chdir=terraform output -raw app_url)/info"
+
+# 4. kubectl through SSM (the k3s API is never exposed)
+source scripts/kube-tunnel.sh
+kubectl get nodes -L topology.kubernetes.io/zone
+
+# 5. Always: tear down after the session
+terraform -chdir=terraform destroy
+```
+
+The step-by-step runbook for evidence and drills is in [docs/RUNBOOK.ru.md](docs/RUNBOOK.ru.md), and the report draft is in [docs/REPORT.md](docs/REPORT.md).
+
+## Cost
+
+The full platform running 24/7 is about $150/month (≈ $0.21/hour): NAT ≈ $33, ALB ≈ $22, 3 × t3.small k3s ≈ $45, ClickHouse ≈ $15, 2 × t3.micro MySQL ≈ $15, public IPv4 ≈ $11, EBS ≈ $8. Because that is over the $40 cap, the platform only runs while it is being worked on, and `terraform destroy` follows every session. The bootstrap stack costs cents. Optimizations used: a single NAT, the S3 gateway endpoint, free-tier instance types, 7-day log retention, S3 lifecycle to STANDARD_IA, an ECR lifecycle that keeps 15 images, and the destroy-between-sessions model.
+
+## The application
+
+### Run it locally (5 minutes)
 
 You need Docker with Compose.
 
@@ -52,7 +160,7 @@ Run the tests and the linter without Docker:
 make venv && make test && make lint
 ```
 
-## Configuration (environment variables)
+### Configuration (environment variables)
 
 Every setting is an environment variable. **Any secret can instead be read from
 a file**: set `NAME_FILE=/path/to/file` (this is how Kubernetes and Docker
@@ -70,14 +178,16 @@ secrets are mounted).
 | `APP_OWNER` | no | `Ivanov Ivan (230103001)` | **Put your name and ID here.** Shown on `/` and `/info`. |
 | `APP_VERSION`, `GIT_SHA` | no | set by your CI | Shown on `/info`; useful to prove which release is running. |
 | `LOG_LEVEL`, `LOG_FORMAT` | no | `INFO`, `json` | Logging. Keep JSON in production. |
-| `PASSWORD_MIN_LENGTH` | no | `12` | Used by the password checker. |
+| `PASSWORD_MIN_LENGTH` | no | `14` | Used by the password checker (variant: 14). |
+| `PASSWORD_REQUIRE_SYMBOL` | no | `false` | Whether the checker requires a symbol (variant: no). |
+| `ATTACHMENT_URL_TTL` | no | `300` | Lifetime in seconds of presigned download links (max 3600). |
 
 Cloud credentials are **not** configured here. boto3 (AWS) and
 google-cloud-storage (GCP) use their default credential chains: an instance
 role or service account in the cloud, `AWS_ENDPOINT_URL` for local emulators.
 Never put access keys in the image, the repo or `.env` files you commit.
 
-## Endpoints
+### Endpoints
 
 | Method & path | What it does |
 |---|---|
@@ -89,43 +199,8 @@ Never put access keys in the image, the repo or `.env` files you commit.
 | `GET/POST /api/items` | List (with `limit`, `offset`) / create items |
 | `GET/PUT/DELETE /api/items/{id}` | Read / update / delete one item |
 | `POST/GET /api/items/{id}/attachment` | Upload / download a file (multipart field `file`, max 10 MB) |
-| `POST /api/admin/check-password` | `{"password": "..."}` → which policy rules pass |
+| `GET /api/items/{id}/attachment/url?ttl=300` | Short-lived **presigned S3 URL** (local backend: app-signed link) |
+| `GET /api/files/{id}?exp=…&sig=…` | Download through an app-signed link (local backend only), 403 after expiry |
+| `POST /api/admin/check-password` | `{"password": "..."}` → which policy rules pass (variant: 14 chars, symbol not required) |
 
 Interactive API docs: `http://localhost:8000/docs`.
-
-## What's in the repo
-
-```
-app/                 the service (FastAPI, SQLAlchemy, prometheus-client)
-app/sql/             EXAMPLE least-privilege roles for PostgreSQL / MySQL, ClickHouse DDL
-tests/               pytest suite (uses SQLite, no services needed)
-Dockerfile           multi-stage, non-root, with HEALTHCHECK
-compose.yaml         LOCAL development only
-deploy/local/        Prometheus + Grafana config for the local monitoring profile
-.github/workflows/   ci.yml: lint + tests only
-```
-
-## What is deliberately left for you
-
-The template stops at "runs on my laptop". Your project adds, depending on your
-course and variant:
-
-- **Infrastructure as code** (Terraform) for your cloud: AWS **or** GCP.
-- **Networking**: your own VPC, subnets and firewall rules; the database is
-  never reachable from the internet.
-- **Orchestration**: Kubernetes manifests or a Helm chart (Deployment,
-  Service, Ingress, probes using `/healthz` and `/readyz`, resource limits,
-  autoscaling), or the platform your variant requires.
-- **Database**: your own PostgreSQL / MySQL (and ClickHouse if your variant
-  has it) with separate roles (`admin`, `app_rw`, `app_ro`), a password policy
-  and backups. Start from `app/sql/`, then harden it.
-- **Secrets**: a cloud secret manager (AWS Secrets Manager / SSM Parameter
-  Store, or GCP Secret Manager), delivered to the app as env vars or files.
-- **CI/CD**: extend `ci.yml` with image build, security checks (secret scan,
-  image scan, dependency audit, password policy), push to a registry, deploy
-  and rollback.
-- **Monitoring and logging**: scrape `/metrics`, dashboards, alert rules,
-  central collection of the JSON logs.
-
-Keep the app code mostly as it is: you're graded on how you build, ship, secure
-and run it, not on new features.

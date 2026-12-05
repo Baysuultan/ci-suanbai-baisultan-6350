@@ -1,0 +1,19 @@
+# =============================================================================
+# k3s AGENT (worker) launched by the Auto Scaling Group in either app subnet.
+# Joins the server at ${server_ip} with the token from SSM.
+# =============================================================================
+cat > /etc/rancher/k3s/config.yaml <<YAML
+server: https://$K3S_SERVER_IP:6443
+token-file: /etc/rancher/k3s/token
+node-ip: $PRIVATE_IP
+node-label:
+  - topology.kubernetes.io/zone=$AZ
+  - topology.kubernetes.io/region=$REGION
+  - node.kubernetes.io/instance-type=${instance_type}
+YAML
+
+until curl -ks "https://$K3S_SERVER_IP:6443/ping" | grep -q pong; do echo "waiting for k3s server"; sleep 10; done
+install_k3s agent
+
+start_cw_agent "${log_group}" /var/log/${prefix}-bootstrap.log
+echo "bootstrap done: k3s agent"

@@ -1,0 +1,14 @@
+# gitleaks: default rules plus an allowlist for the documented demo
+# passwords used to prove the variant password policy (tests, drill script,
+# SQL example). They are not real credentials; real ones live only in SSM.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Demo passwords for the password-policy tests and examples"
+regexes = [
+  '''CampusMapsPoi2026x!?''',
+  '''CampusMaps2026''',
+  '''Placeholder[A-Za-z]+2026''',
+  '''Short1(Abc|abc)''',
+]

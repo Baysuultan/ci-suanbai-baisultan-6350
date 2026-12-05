@@ -1,22 +1,9 @@
 import pytest
-from fastapi.testclient import TestClient
 
 from app.config import ConfigError, load_settings
-from app.main import create_app
 from app.security import check_password
 
-GOOD_KEY = "x" * 40
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("SECRET_KEY", GOOD_KEY)
-    monkeypatch.setenv("DB_URL", "sqlite://")
-    monkeypatch.setenv("STORAGE_BACKEND", "local")
-    monkeypatch.setenv("BUCKET", str(tmp_path / "uploads"))
-    monkeypatch.setenv("APP_OWNER", "Test Student 123")
-    with TestClient(create_app()) as c:
-        yield c
+GOOD_KEY = "x" * 40  # same as tests/conftest.py
 
 
 def test_health_and_ready(client):

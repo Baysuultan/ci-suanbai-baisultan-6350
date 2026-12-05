@@ -6,7 +6,10 @@ CREATE TABLE IF NOT EXISTS campus.events (
     owner    String
 ) ENGINE = MergeTree ORDER BY (ts, action);
 
--- EXAMPLE roles: the app may only insert, analysts may only read.
+-- In the cloud the analytics user is defined in users.d/campus.xml by
+-- terraform/modules/database/templates/clickhouse.sh.tftpl (password sha256 from
+-- SSM, networks limited to 10.93.10.0/23, database campus only).
+-- EXAMPLE SQL-managed roles: the app may only insert, analysts may only read.
 -- CREATE USER analytics IDENTIFIED WITH sha256_password BY '...';
 -- CREATE USER analyst   IDENTIFIED WITH sha256_password BY '...';
 -- GRANT CREATE TABLE, INSERT, SELECT ON campus.events TO analytics;

@@ -1,0 +1,85 @@
+#!/bin/bash
+# =============================================================================
+# Common bootstrap for every VM of ${prefix} (role: ${role}).
+# Rendered by Terraform. Contains NO secrets: passwords and tokens are read
+# from SSM Parameter Store at boot with the instance role.
+# Output goes to /var/log/${prefix}-bootstrap.log and the console log.
+# =============================================================================
+set -euo pipefail
+exec > >(tee -a /var/log/${prefix}-bootstrap.log | logger -t bootstrap -s 2>/dev/console) 2>&1
+
+PREFIX="${prefix}"
+REGION="${region}"
+ROLE="${role}"
+export DEBIAN_FRONTEND=noninteractive AWS_DEFAULT_REGION="${region}"
+
+imds() {
+  local token
+  token=$(curl -sS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 300')
+  curl -sS -H "X-aws-ec2-metadata-token: $token" "http://169.254.169.254/latest/meta-data/$1"
+}
+INSTANCE_ID=$(imds instance-id)
+AZ=$(imds placement/availability-zone)
+PRIVATE_IP=$(imds local-ipv4)
+echo "bootstrap start: role=$ROLE instance=$INSTANCE_ID az=$AZ ip=$PRIVATE_IP"
+
+retry() { local n=0; until "$@"; do n=$((n + 1)); [ "$n" -ge 10 ] && return 1; sleep $((n * 3)); done; }
+
+# --- packages + automatic security updates -----------------------------------
+retry apt-get update -y
+retry apt-get install -y --no-install-recommends unattended-upgrades jq curl unzip ca-certificates gnupg netcat-openbsd
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+CONF
+
+# --- AWS CLI v2 (official installer) -------------------------------------------
+if ! command -v aws >/dev/null; then
+  retry curl -sSLo /tmp/awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+  unzip -q -o /tmp/awscliv2.zip -d /tmp && /tmp/aws/install --update && rm -rf /tmp/aws /tmp/awscliv2.zip
+fi
+
+# Read a secret from SSM Parameter Store (SecureString, decrypted with the role).
+get_secret() {
+  aws ssm get-parameter --with-decryption --name "/$PREFIX/$1" --query Parameter.Value --output text
+}
+
+# Write a secret to a file readable only by its owner (mode 0400).
+write_secret_file() { # <ssm name> <path> <owner>
+  install -d -m 0750 "$(dirname "$2")"
+  (umask 277 && get_secret "$1" > "$2.tmp")
+  chown "$3" "$2.tmp" && chmod 0400 "$2.tmp" && mv -f "$2.tmp" "$2"
+}
+
+# --- hardening: no SSH (access is SSM Session Manager only) --------------------
+systemctl disable --now ssh.socket ssh.service 2>/dev/null || true
+# SSM agent ships as a snap in Canonical's AMIs; make sure it runs.
+snap start amazon-ssm-agent 2>/dev/null || systemctl start snap.amazon-ssm-agent.amazon-ssm-agent.service 2>/dev/null || true
+
+# --- CloudWatch agent: memory + disk metrics and log files -----------------------
+retry curl -sSLo /tmp/cwagent.deb https://amazoncloudwatch-agent.s3.amazonaws.com/ubuntu/amd64/latest/amazon-cloudwatch-agent.deb
+dpkg -i -E /tmp/cwagent.deb && rm -f /tmp/cwagent.deb
+
+start_cw_agent() { # <log group> <file>...  (files shipped as streams named <instance>/<basename>)
+  local group="$1"; shift
+  local files="[]" f
+  for f in "$@"; do
+    files=$(jq --arg f "$f" --arg g "$group" --arg s "{instance_id}/$(basename "$f")" \
+      '. + [{file_path: $f, log_group_name: $g, log_stream_name: $s, retention_in_days: -1}]' <<<"$files")
+  done
+  jq -n --argjson files "$files" --arg prefix "$PREFIX" --arg role "$ROLE" '{
+    agent: {metrics_collection_interval: 60, run_as_user: "cwagent"},
+    metrics: {
+      namespace: "CWAgent",
+      append_dimensions: {InstanceId: "$${aws:InstanceId}", AutoScalingGroupName: "$${aws:AutoScalingGroupName}"},
+      aggregation_dimensions: [["AutoScalingGroupName"], ["InstanceId"]],
+      metrics_collected: {
+        mem: {measurement: ["mem_used_percent"]},
+        disk: {measurement: ["used_percent"], resources: ["/", "/var/lib/mysql", "/var/lib/clickhouse"], drop_device: true, ignore_file_system_types: ["sysfs", "devtmpfs", "tmpfs", "squashfs", "overlay"]}
+      }
+    },
+    logs: {logs_collected: {files: {collect_list: $files}}}
+  }' > /opt/aws/amazon-cloudwatch-agent/etc/campus.json
+  /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \
+    -c file:/opt/aws/amazon-cloudwatch-agent/etc/campus.json
+}

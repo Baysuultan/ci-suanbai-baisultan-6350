@@ -15,6 +15,14 @@ data/
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+# variant values only (no secrets): committed on purpose
+!terraform/terraform.tfvars
+!terraform/bootstrap/terraform.tfvars
 # keys
 *.pem
 *.key
+kubeconfig*
+*.kubeconfig
+.kube/
+# provider lock files are generated per machine by terraform init (multi-platform hashes)
+.terraform.lock.hcl

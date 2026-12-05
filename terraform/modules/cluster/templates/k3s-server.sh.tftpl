@@ -1,0 +1,86 @@
+# =============================================================================
+# k3s SERVER (control plane) at ${server_ip}. Tainted CriticalAddonsOnly so
+# app pods run on the autoscaled agents only. Traefik is exposed as NodePort
+# 30080 for the ALB. Publishes an admin kubeconfig (SecureString) to SSM for
+# CI, and creates the app Secret from SSM at boot.
+# =============================================================================
+cat > /etc/rancher/k3s/config.yaml <<YAML
+token-file: /etc/rancher/k3s/token
+write-kubeconfig-mode: "0600"
+node-ip: $PRIVATE_IP
+tls-san:
+  - $PRIVATE_IP
+node-label:
+  - topology.kubernetes.io/zone=$AZ
+  - topology.kubernetes.io/region=$REGION
+  - node-role.campus/control-plane=true
+node-taint:
+  - CriticalAddonsOnly=true:NoExecute
+disable:
+  - servicelb
+secrets-encryption: true
+YAML
+
+# Traefik (bundled with k3s): NodePort 30080 behind the ALB, 2 replicas.
+mkdir -p /var/lib/rancher/k3s/server/manifests
+cat > /var/lib/rancher/k3s/server/manifests/traefik-config.yaml <<'YAML'
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    deployment:
+      replicas: 2
+    service:
+      type: NodePort
+    ports:
+      web:
+        nodePort: 30080
+        forwardedHeaders:
+          trustedIPs: ["${public_supernet}"]
+      websecure:
+        expose:
+          default: false
+    logs:
+      access:
+        enabled: true
+        format: json
+YAML
+
+install_k3s server
+until /usr/local/bin/kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+
+# Publish the kubeconfig for CI (it points to 127.0.0.1:6443, reached through
+# an SSM port-forwarding session; the API is never exposed).
+aws ssm put-parameter --name "/$PREFIX/k3s/kubeconfig" --type SecureString --tier Intelligent-Tiering \
+  --overwrite --value "file:///etc/rancher/k3s/k3s.yaml" >/dev/null
+
+# App namespace + Secret from SSM (CI refreshes it on every deploy).
+cat > /usr/local/sbin/sync-app-secret <<'SCRIPT'
+#!/bin/bash
+# Re-creates the campus-secrets Secret from SSM Parameter Store.
+set -euo pipefail
+PREFIX="$1"; export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+get() { aws ssm get-parameter --with-decryption --name "/$PREFIX/app/$1" --query Parameter.Value --output text; }
+DIR=$(mktemp -d) && chmod 700 "$DIR"
+trap 'rm -rf "$DIR"' EXIT
+get db_password > "$DIR/db_password"
+get secret_key > "$DIR/secret_key"
+get clickhouse_url > "$DIR/clickhouse_url"
+kubectl create namespace campus --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n campus create secret generic campus-secrets \
+  --from-file="$DIR/db_password" --from-file="$DIR/secret_key" --from-file="$DIR/clickhouse_url" \
+  --dry-run=client -o yaml | kubectl apply -f -
+get grafana_admin_password > "$DIR/admin-password" && echo -n admin > "$DIR/admin-user"
+kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n monitoring create secret generic grafana-admin \
+  --from-file="$DIR/admin-user" --from-file="$DIR/admin-password" --dry-run=client -o yaml | kubectl apply -f -
+SCRIPT
+chmod 0700 /usr/local/sbin/sync-app-secret
+/usr/local/sbin/sync-app-secret "$PREFIX"
+
+start_cw_agent "${log_group}" /var/log/${prefix}-bootstrap.log
+echo "bootstrap done: k3s server"

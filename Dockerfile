@@ -10,7 +10,12 @@ RUN /venv/bin/pip install --no-cache-dir -r requirements.txt
 FROM python:3.12-slim
 # pick up Debian security fixes newer than the base image (keeps Trivy green)
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
-ENV PATH="/venv/bin:$PATH" \
+# Version info is baked into the image by CI, so /info proves which release runs.
+ARG APP_VERSION=dev
+ARG GIT_SHA=""
+ENV APP_VERSION=$APP_VERSION \
+    GIT_SHA=$GIT_SHA \
+    PATH="/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 RUN useradd --create-home --uid 10001 app
