@@ -10,7 +10,7 @@ All evidence in this report comes from one full build of the platform on **2026-
 | | |
 |---|---|
 | Student | Suanbay Baysultan, student ID 67692 |
-| Course / stream | CSS4005-ENG-__ |
+| Course / stream | CSS4005-ENG-1 |
 | Track | AWS (own account 384964160619, Free plan with credits) |
 | Region / zones | `us-east-1`, zones `us-east-1a`, `us-east-1b` |
 | Repository | https://github.com/Baysuultan/ci-suanbai-baisultan-6350 (public) |
