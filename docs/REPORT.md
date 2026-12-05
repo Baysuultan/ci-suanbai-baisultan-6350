@@ -312,7 +312,9 @@ All instance roles also have `AmazonSSMManagedInstanceCore` for Session Manager.
 ## 9. Containers and CI/CD
 
 - **Image** (`Dockerfile`): multi-stage build on `python:3.12-slim`; dependencies in a venv in the build stage; runtime stage has only the venv and the app, runs `apt-get upgrade` for Debian fixes, runs as non-root UID 10001, has a `HEALTHCHECK` on `/healthz`, and bakes in `APP_VERSION` and `GIT_SHA`. Registry: ECR `ci-suanbai-baisultan-6350/campus-app` with **immutable tags** (the git SHA, e.g. `0daa6dd`), scan on push and a lifecycle policy keeping 15 images.
-- **Pipeline** (`.github/workflows/ci.yml`): `lint-test` (ruff, pytest incl. variant tests) and `secret-scan` (gitleaks) → `iac` (terraform fmt/validate, Trivy config, kubeconform) → `image` (docker build, Trivy image failing on CRITICAL, push to ECR) → `deploy` (`kubectl apply -k`, `rollout status`, automatic `rollout undo` if the rollout is not Ready). Run #13 on `main` at `0daa6dd` was green in 2 min 16 s (Fig. 3). A run blocked by a failing check (a pull request that lowers the password minimum to 8, so `tests/test_variant.py` fails and `image`/`deploy` never run) is described in section 15.
+- **Pipeline** (`.github/workflows/ci.yml`): `lint-test` (ruff, pytest incl. variant tests) and `secret-scan` (gitleaks) → `iac` (terraform fmt/validate, Trivy config, kubeconform) → `image` (docker build, Trivy image failing on CRITICAL, push to ECR) → `deploy` (`kubectl apply -k`, `rollout status`, automatic `rollout undo` if the rollout is not Ready). Run #13 on `main` at `0daa6dd` was green in 2 min 16 s (Fig. 3). **A run blocked by a check** (Fig. 41): a test pull request changed `password_min_length` in `terraform/terraform.tfvars` from 14 to 8. The `lint-test` job failed with 3 failed and 22 passed tests (`test_variant_values_in_tfvars: assert 8 == 14`, the policy test for `Short1Abc`, and the check that the k8s ConfigMap matches Terraform), so `image` and `deploy` were skipped and nothing reached the cluster. The pull request was closed without merging.
+
+![Fig. 41. CI blocked: the variant password-policy tests fail, image and deploy are skipped.](evidence/41-ci-blocked.png)
 
 ![Fig. 3. CI run #13: lint-test, secret-scan, iac, image and deploy all green; no leaks detected.](evidence/03-ci-pipeline-deploy-green.png)
 
@@ -440,5 +442,4 @@ The 24/7 estimate is above the $40 cap, so the design keeps the platform ephemer
 
 ## 15. Evidence still missing
 
-- A CI run blocked by a failing check (section 9) — to be added as Fig. 41.
 - The demo video link on the cover.
