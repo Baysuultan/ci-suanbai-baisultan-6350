@@ -19,11 +19,15 @@ instance_id() {
 # ssm_run <Name tag suffix> <shell command...>: runs as root through SSM, prints stdout/stderr.
 ssm_run() {
   local target="$1"; shift
-  local id cmd_id status
+  local id cmd_id status script
   id=$(instance_id "$target")
   [ -n "$id" ] || { log "no running instance $PREFIX-$target"; return 1; }
+  # AWS-RunShellScript runs commands with /bin/sh (dash on Ubuntu), which has no
+  # pipefail. Ship the script base64-encoded and run it with bash as root.
+  script=$(printf 'export HOME=/root\n%s\n' "$*" | base64 -w0)
   cmd_id=$(aws ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript \
-    --comment "$PREFIX $target" --parameters "$(jq -n --arg c "$*" '{commands: [$c]}')" \
+    --comment "$PREFIX $target" \
+    --parameters "$(jq -n --arg c "echo $script | base64 -d | bash" '{commands: [$c]}')" \
     --query Command.CommandId --output text)
   while :; do
     status=$(aws ssm get-command-invocation --command-id "$cmd_id" --instance-id "$id" \
