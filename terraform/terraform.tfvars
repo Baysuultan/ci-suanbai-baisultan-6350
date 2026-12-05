@@ -17,7 +17,7 @@ clickhouse_required = true
 cluster_type        = "k3s-on-autoscaled-vms"
 hpa_cpu_target      = 70
 
-password_min_length     = 14
+password_min_length     = 8
 password_require_symbol = false
 
 alert_cpu_pct         = 70
