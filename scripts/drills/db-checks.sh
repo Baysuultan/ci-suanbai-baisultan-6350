@@ -4,7 +4,10 @@
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 log "== replication (replica) =="
-ssm_run mysql-replica "mysql -e 'SHOW REPLICA STATUS\G' | grep -E 'Source_Host|Running:|Seconds_Behind_Source|Auto_Position'"
+ssm_run mysql-replica "mysql -e 'SHOW REPLICA STATUS\G' | grep -E 'Source_Host|Running:|Seconds_Behind_Source|Auto_Position|Last_.*Error:'; mysql -Nse 'SELECT CONCAT(\"read_only=\",@@read_only,\" super_read_only=\",@@super_read_only)'; echo -n 'items on replica: '; mysql -Nse 'SELECT COUNT(*) FROM campus.items'" \
+  || log "replica check FAILED (see output above)"
+
+echo -n 'items on primary: '; ssm_run mysql-primary "mysql -Nse 'SELECT COUNT(*) FROM campus.items'" || true
 
 log "== password policy on the primary (variant: length 14, no symbol required) =="
 ssm_run mysql-primary "mysql -e \"SHOW VARIABLES LIKE 'validate_password.%'\";
@@ -26,3 +29,11 @@ rm -rf "$DIR"
 kubectl -n drills run db-check --rm -i --restart=Never --image=mysql:8.4 \
   --overrides='{"spec":{"containers":[{"name":"db-check","image":"mysql:8.4","stdin":true,"command":["bash","-c","H=10.93.20.10; echo \"app_rw DROP TABLE:\"; mysql -h$H -uapp_rw -p$(cat /s/app_rw) campus -e \"DROP TABLE items\" 2>&1 | grep -v Warning; echo \"app_rw SELECT on mysql.user:\"; mysql -h$H -uapp_rw -p$(cat /s/app_rw) -e \"SELECT * FROM mysql.user\" 2>&1 | grep -v Warning; echo \"app_ro INSERT:\"; mysql -h$H -uapp_ro -p$(cat /s/app_ro) campus -e \"INSERT INTO items(title,description,created_at) VALUES (\\\"x\\\",\\\"\\\",NOW())\" 2>&1 | grep -v Warning; echo \"app_ro SELECT works:\"; mysql -h$H -uapp_ro -p$(cat /s/app_ro) campus -e \"SELECT COUNT(*) FROM items\" 2>&1 | grep -v Warning"],"volumeMounts":[{"name":"s","mountPath":"/s"}]}],"volumes":[{"name":"s","secret":{"secretName":"db-check"}}]}}' || true
 kubectl -n drills delete secret db-check
+
+log "== the same policy in the app: POST /api/admin/check-password =="
+URL="$(app_url)"
+for pw in Short1abc campusmapspoi2026 CampusMapsPoi2026x; do
+  printf '%-20s -> ' "$pw"
+  curl -sk -X POST "$URL/api/admin/check-password" -H 'content-type: application/json' -d "{\"password\":\"$pw\"}"
+  echo
+done

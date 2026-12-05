@@ -17,16 +17,23 @@ kubectl -n campus get pods -o wide
 
 VICTIM=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" \
   --query 'AutoScalingGroups[0].Instances[0].InstanceId' --output text)
+VICTIM_NODE="ip-$(aws ec2 describe-instances --instance-ids "$VICTIM" --query 'Reservations[0].Instances[0].PrivateIpAddress' --output text | tr . -)"
 log "terminating agent $VICTIM (desired capacity unchanged -> ASG launches a replacement)"
 aws autoscaling terminate-instance-in-auto-scaling-group --instance-id "$VICTIM" --no-should-decrement-desired-capacity
+T0=$(date +%s)
 for _ in $(seq 1 40); do
   sleep 15
-  aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" \
-    --query 'AutoScalingGroups[0].Instances[].[InstanceId,AvailabilityZone,LifecycleState,HealthStatus]' --output text
-  READY=$(kubectl get nodes --no-headers | grep -cw Ready || true)
-  log "Ready nodes: $READY"
-  [ "$READY" -ge 3 ] && kubectl get nodes --no-headers | grep -q NotReady && break
+  INST=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" \
+    --query 'AutoScalingGroups[0].Instances[].[InstanceId,AvailabilityZone,LifecycleState]' --output text)
+  echo "$INST"
+  READY=$(kubectl get nodes --no-headers | awk -v v="$VICTIM_NODE" '$2 == "Ready" && $1 != v' | wc -l)
+  INSERVICE=$(echo "$INST" | grep -v "$VICTIM" | grep -c InService || true)
+  log "ASG InService (without the victim): $INSERVICE, Ready nodes (without $VICTIM_NODE): $READY"
+  [ "$INSERVICE" -ge 2 ] && [ "$READY" -ge 3 ] && break
 done
+log "replacement agent Ready after $(( $(date +%s) - T0 )) s"
+# The terminated VM leaves a NotReady node object behind; remove it.
+kubectl delete node "$VICTIM_NODE" --ignore-not-found
 kubectl get nodes -L topology.kubernetes.io/zone
-log "delete the dead node object with: kubectl delete node <NotReady node>"
+kubectl -n campus get pods -o wide
 log "user-visible impact: $(probe_stop "$OUT")"
