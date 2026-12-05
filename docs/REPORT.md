@@ -15,7 +15,7 @@ All evidence comes from two builds of the platform on **2026-12-05** (times are 
 | Region / zones | `us-east-1`, zones `us-east-1a`, `us-east-1b` |
 | Repository | https://github.com/Baysuultan/ci-suanbai-baisultan-6350 (public) |
 | Demo video (if torn down) | https://youtu.be/dz9JaoQxOAo |
-| Submission date | 2026-12-__ |
+| Submission date | 2026-12-18 |
 
 ## 1. Variant applied
 
