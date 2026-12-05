@@ -142,7 +142,7 @@ resource "aws_iam_role_policy_attachment" "dlm" {
 }
 
 resource "aws_dlm_lifecycle_policy" "mysql_data" {
-  description        = "${local.p} MySQL data volume snapshots every ${local.snapshot_interval_hours}h, keep ${var.backup_retention_days}d"
+  description        = "${local.p} MySQL data snapshots every ${local.snapshot_interval_hours}h keep ${var.backup_retention_days}d" # DLM allows only [0-9A-Za-z _-]
   execution_role_arn = aws_iam_role.dlm.arn
   state              = "ENABLED"
 

@@ -3,7 +3,7 @@
 # Every push and PR:  lint -> tests (incl. variant password policy) -> gitleaks
 #                     -> terraform fmt/validate + Trivy IaC scan + kubeconform
 #                     -> docker build -> Trivy image scan (fails on CRITICAL)
-# Push to main:       + push to ECR with an immutable tag (git SHA)
+# Push or manual run on main: + push to ECR with an immutable tag (git SHA)
 #                     + deploy to k3s, gated by readiness (auto rollback on failure)
 #
 # AWS access: GitHub OIDC -> IAM role (terraform/bootstrap), no stored keys.
@@ -130,14 +130,14 @@ jobs:
           ignore-unfixed: true
           exit-code: "0"
       - name: Configure AWS credentials (OIDC)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - name: Login to ECR
         id: ecr
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
         uses: aws-actions/amazon-ecr-login@v2
       - name: Image name
         id: meta
@@ -155,7 +155,7 @@ jobs:
 
   deploy:
     needs: [image, iac]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true' && needs.image.outputs.pushed == 'true'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true' && needs.image.outputs.pushed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
