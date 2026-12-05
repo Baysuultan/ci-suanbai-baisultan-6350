@@ -14,7 +14,7 @@ All evidence comes from two builds of the platform on **2026-12-05** (times are 
 | Track | AWS (own account 384964160619, Free plan with credits) |
 | Region / zones | `us-east-1`, zones `us-east-1a`, `us-east-1b` |
 | Repository | https://github.com/Baysuultan/ci-suanbai-baisultan-6350 (public) |
-| Demo video (if torn down) | __ |
+| Demo video (if torn down) | https://youtu.be/dz9JaoQxOAo |
 | Submission date | 2026-12-__ |
 
 ## 1. Variant applied
@@ -439,7 +439,3 @@ The 24/7 estimate is above the $40 cap, so the design keeps the platform ephemer
 - **Hardest problem.** The MySQL replica. The replica's startup script set `super_read_only` before the package was installed, and the package's post-install step hung trying to write system tables, so MySQL never started. It was hard to find because the VM itself looked healthy and SSM commands just timed out; the clue was the apt process still running and `mysql.service` disabled. I fixed the order in the startup script (pull request 4), rebuilt the platform, and in session 2 replication worked (lag 0) and the failover drill passed. Other real problems solved during the build: AWS DLM rejects `/` in descriptions, GitHub's OIDC subject now contains numeric owner and repository IDs, SSM `AWS-RunShellScript` runs `sh` so bash-only syntax failed, and a repeated CI run on the same commit failed because ECR tags are immutable (fixed by reusing the existing image, pull request 7).
 - **What I would do differently.** Build and test the database pair on its own first before running the whole platform; add a startup check that fails loudly if `mysqld` is not running; add an ASG termination lifecycle hook that drains a node before its VM stops (the self-healing drill showed 6.3 s of errors without it); use a real domain with an ACM certificate; and for production use RDS Multi-AZ, two NAT gateways and per-pod IAM.
 - **Sources and tools.** Course template `weeebdev-edu/css4005-final-project` and the course PDFs (assignment, rubric, free-tier guide); k3s documentation (installation, agent join); AWS documentation for VPC, ALB, ASG target tracking, DLM, SSM Session Manager, CloudWatch agent and IAM OIDC for GitHub Actions; MySQL 8 reference manual (GTID replication, `validate_password`, dual passwords); Kubernetes HPA v2 documentation; Grafana k6 docs; Trivy and gitleaks docs. Tools: Terraform, AWS CLI with the Session Manager plugin, kubectl, k6, Docker, GitHub Actions, WSL on Windows 11. An AI assistant was used to help draft Terraform modules, scripts and parts of this report text and to debug errors; I ran every command myself, checked the results in AWS, and all evidence comes from my own account.
-
-## 15. Evidence still missing
-
-- The demo video link on the cover.
