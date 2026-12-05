@@ -1,0 +1,30 @@
+[08:52:05] == 1. from the internet ==
+--------------------------------------------------------------------
+|                         DescribeInstances                        |
++------------------------------------------+--------------+--------+
+|  ci-suanbai-baisultan-6350-mysql-replica |  10.93.21.10 |  none  |
+|  ci-suanbai-baisultan-6350-clickhouse    |  10.93.20.20 |  none  |
+|  ci-suanbai-baisultan-6350-mysql-primary |  10.93.20.10 |  none  |
++------------------------------------------+--------------+--------+
+nc: connect to ci-suanbai-baisultan-6350-alb-333884502.us-east-1.elb.amazonaws.com (67.202.6.159) port 3306 (tcp) timed out: Operation now in progress
+nc: connect to ci-suanbai-baisultan-6350-alb-333884502.us-east-1.elb.amazonaws.com (54.157.182.39) port 3306 (tcp) timed out: Operation now in progress
+3306 on the ALB: not reachable (expected)
+[08:52:17] == 2. from the public tier ==
+[08:52:25] probe i-0fac90452e0b8316c in subnet-0dfcb751a25bce2ca, waiting for SSM (about 1-2 min)
+probe IP: 10.93.0.178 
+nc: connect to 10.93.20.10 port 3306 (tcp) timed out: Operation now in progress
+10.93.20.10:3306: NOT reachable from the public tier (expected)
+nc: connect to 10.93.21.10 port 3306 (tcp) timed out: Operation now in progress
+10.93.21.10:3306: NOT reachable from the public tier (expected)
+nc: connect to 10.93.20.20 port 8123 (tcp) timed out: Operation now in progress
+10.93.20.20:8123: NOT reachable from the public tier (expected)
+	
+[08:53:26] == 3. contrast: from the app tier (k3s server) ==
+app-tier IP: 10.93.10.10
+Connection to 10.93.20.10 3306 port [tcp/mysql] succeeded!
+	
+[08:53:31] removing the probe VM i-0fac90452e0b8316c and sg-035b127ad5a7cf483
+{
+    "Return": true,
+    "GroupId": "sg-035b127ad5a7cf483"
+}

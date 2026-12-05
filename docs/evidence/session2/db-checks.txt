@@ -1,0 +1,44 @@
+[09:12:15] == replication (replica) ==
+                  Source_Host: 10.93.20.10
+           Replica_IO_Running: Yes
+          Replica_SQL_Running: Yes
+                   Last_Error: 
+        Seconds_Behind_Source: 0
+                Last_IO_Error: 
+               Last_SQL_Error: 
+                Auto_Position: 1
+read_only=1 super_read_only=1
+items on replica: 100
+	
+items on primary: 100
+	
+[09:12:26] == password policy on the primary (variant: length 14, no symbol required) ==
+Variable_name	Value
+validate_password.changed_characters_percentage	0
+validate_password.check_user_name	ON
+validate_password.dictionary_file	
+validate_password.length	14
+validate_password.mixed_case_count	1
+validate_password.number_count	1
+validate_password.policy	MEDIUM
+validate_password.special_char_count	0
+--- weak password (9 chars) must be rejected:
+ERROR 1819 (HY000) at line 1: Your password does not satisfy the current policy requirements
+--- 18 chars, no symbol, must be accepted:
+accepted
+user	host	plugin
+app_ro	10.93.10.0/255.255.254.0	caching_sha2_password
+app_rw	10.93.10.0/255.255.254.0	caching_sha2_password
+repl	10.93.20.0/255.255.254.0	caching_sha2_password
+admin	localhost	caching_sha2_password
+mysqlbackup	localhost	auth_socket
+Grants for app_rw@10.93.10.0/255.255.254.0
+GRANT USAGE ON *.* TO `app_rw`@`10.93.10.0/255.255.254.0`
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, REFERENCES, INDEX, ALTER ON `campus`.* TO `app_rw`@`10.93.10.0/255.255.254.0`
+Grants for app_ro@10.93.10.0/255.255.254.0
+GRANT USAGE ON *.* TO `app_ro`@`10.93.10.0/255.255.254.0`
+GRANT SELECT ON `campus`.* TO `app_ro`@`10.93.10.0/255.255.254.0`
+	
+[09:12:33] == denied actions, run from inside the cluster (the roles only accept the app subnets) ==
+Connection to 127.0.0.1 6443 port [tcp/*] succeeded!
+namespace/drills configured

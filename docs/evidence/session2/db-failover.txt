@@ -1,0 +1,33 @@
+Connection to 127.0.0.1 6443 port [tcp/*] succeeded!
+[09:24:29] items before: 100
+primary gtid: 1686371d-f089-11f1-b4b5-02ffdc2fc543:1-115
+primary gtid: 	
+           Replica_IO_Running: Yes
+          Replica_SQL_Running: Yes
+        Seconds_Behind_Source: 0
+            Executed_Gtid_Set: 1686371d-f089-11f1-b4b5-02ffdc2fc543:1-115,
+	
+[09:24:39] STEP 1: stopping MySQL on the primary (10.93.20.10)
+inactive
+	
+[09:24:57] STEP 2: promoting the replica (10.93.21.10)
+ip-10-93-21-10	0	0
+	
+[09:25:02] STEP 3: switching the app to 10.93.21.10
+configmap/campus-config patched
+deployment.apps/campus-app restarted
+Waiting for deployment "campus-app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "campus-app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "campus-app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "campus-app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "campus-app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "campus-app" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "campus-app" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "campus-app" rollout to finish: 1 old replicas are pending termination...
+deployment "campus-app" successfully rolled out
+===== DB failover drill (ci-suanbai-baisultan-6350) =====
+promotion took        : 23 s
+total time to recover : 39 s   (RTO target 30 min = 1800 s)
+items before / after  : 100 / 100 (data loss: 0 items; RPO target 1 h)
+probe on /readyz      : requests=53 failed=36 (67.92%) longest_outage=28.2s
+[09:25:23] Remember: commit nothing; the ConfigMap in git still points to 10.93.20.10 (restored on next deploy).

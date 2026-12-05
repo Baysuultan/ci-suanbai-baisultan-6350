@@ -1,0 +1,12 @@
+2026-12-05 09:07 UTC db-checks.sh (session 2)
+replica: Source_Host 10.93.20.10, Replica_IO_Running Yes, Replica_SQL_Running Yes, Seconds_Behind_Source 0, Auto_Position 1, read_only=1 super_read_only=1
+password policy primary: validate_password.length 14, special_char_count 0, mixed_case 1, number 1, policy MEDIUM
+weak 9-char password -> ERROR 1819; 18 chars no symbol -> accepted
+users: app_ro/app_rw @10.93.10.0/23, repl @10.93.20.0/23, admin@localhost, mysqlbackup auth_socket
+grants: app_rw SELECT,INSERT,UPDATE,DELETE,CREATE,REFERENCES,INDEX,ALTER on campus.*; app_ro SELECT on campus.*
+/api/admin/check-password: Short1abc ok:false (min_length); campusmapspoi2026 ok:false (no upper); CampusMapsPoi2026x ok:true (no symbol needed)
+NOTE: items count 0 and denied-actions output empty in this run (kubectl/URL not set in shell) -> rerun
+
+RERUN 09:09 UTC: items replica 50 = primary 50; replication Yes/Yes lag 0
+denied: app_rw DROP TABLE -> ERROR 1142; app_rw SELECT mysql.user -> ERROR 1142; app_ro INSERT -> ERROR 1142; app_ro SELECT COUNT(*) -> 50
+pods 2 (1a,1b), HPA 3%/70% min2 max8, /info version 1.0.24 git 9188fc6
