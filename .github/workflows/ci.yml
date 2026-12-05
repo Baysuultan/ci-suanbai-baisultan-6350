@@ -109,6 +109,10 @@ jobs:
       pushed: ${{ steps.push.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Show OIDC claims used by the AWS trust policy (no secrets)
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq '{sub, aud, repository, ref, repository_owner, event_name}' || true
       - name: Build image
         run: |
           docker build \
